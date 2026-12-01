@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# 账号凭证与运行数据（敏感，绝不提交）
+config/account.json
+config/.account.json.*.tmp
+data/
+logs/
+
+# 本机主站接入备份
+.nginx-integration-backup/
+
+# 本地环境与秘密
+.env
+.env.*
+!.env.example
+*.pid
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# 系统
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,395 @@
+// 超星学习通 作业/考试看板 前端逻辑
+
+const state = {
+  tab: "homework",
+  courses: [],
+  homework: [],
+  exam: [],
+  filters: {
+    course: "",
+    status: "",
+    dateFrom: "",
+    dateTo: "",
+    sort: "endTime",
+  },
+};
+
+const API_BASE = "api";
+
+// ---------- 工具函数 ----------
+
+function $(sel) {
+  return document.querySelector(sel);
+}
+
+function parseTime(s) {
+  if (!s) return null;
+  const d = new Date(s.replace(/-/g, "/"));
+  return isNaN(d.getTime()) ? null : d;
+}
+
+function formatDeadline(s) {
+  return s || "未设置";
+}
+
+function effectiveStatus(item) {
+  const rawStatus = item.rawStatus || "";
+  if (["待批阅", "待批改", "已完成", "已提交", "已批阅", "已批改"].some((value) => rawStatus.includes(value))) {
+    return "已交";
+  }
+  if (!["待交", "待考"].includes(item.status) || !item.endTime) return item.status;
+  const end = parseTime(item.endTime);
+  return end && end.getTime() < Date.now() ? "已过期" : item.status;
+}
+
+function formatRemaining(item) {
+  const status = effectiveStatus(item);
+  if (status === "已交") return { text: "已提交", cls: "" };
+  if (!item.endTime) {
+    return { text: status === "已过期" ? "已过期" : "无截止时间", cls: status === "已过期" ? "late" : "" };
+  }
+  const endTime = item.endTime;
+  const end = parseTime(endTime);
+  if (!end) return { text: endTime, cls: "" };
+  const diff = end.getTime() - Date.now();
+  const abs = Math.abs(diff);
+  const days = Math.floor(abs / 86400000);
+  const hours = Math.floor((abs % 86400000) / 3600000);
+  const minutes = Math.floor((abs % 3600000) / 60000);
+
+  if (diff < 0) {
+    // 已过期
+    if (days > 0) return { text: `已过期 ${days} 天`, cls: "late" };
+    if (hours > 0) return { text: `已过期 ${hours} 小时`, cls: "late" };
+    return { text: `已过期 ${minutes} 分钟`, cls: "late" };
+  }
+
+  if (days > 7) return { text: `剩余 ${days} 天`, cls: "" };
+  if (days > 0) return { text: `剩余 ${days} 天 ${hours} 小时`, cls: "soon" };
+  if (hours > 0) return { text: `剩余 ${hours} 小时`, cls: "soon" };
+  return { text: `剩余 ${minutes} 分钟`, cls: "soon" };
+}
+
+function statusTextToBadge(status) {
+  const safeStatus = escapeHtml(status);
+  return `<span class="badge badge-${safeStatus}">${safeStatus}</span>`;
+}
+
+function escapeHtml(s) {
+  return String(s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function safeTaskUrl(value) {
+  try {
+    const url = new URL(value, window.location.origin);
+    return ["http:", "https:"].includes(url.protocol) ? url.href : "#";
+  } catch {
+    return "#";
+  }
+}
+
+// ---------- API ----------
+
+async function api(path, options = {}) {
+  const resp = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...options,
+  });
+  const contentType = resp.headers.get("content-type") || "";
+  if (!contentType.includes("application/json")) {
+    throw new Error(`服务返回了非 JSON 响应（HTTP ${resp.status}）`);
+  }
+  return resp.json();
+}
+
+async function loadCourses() {
+  state.courses = await api(`${API_BASE}/courses`);
+  renderCourseFilter();
+}
+
+async function loadData() {
+  [state.homework, state.exam] = await Promise.all([
+    api(`${API_BASE}/homework`),
+    api(`${API_BASE}/exam`),
+  ]);
+  render();
+}
+
+async function loadMeta() {
+  const meta = await api(`${API_BASE}/meta`);
+  const ts = meta.homeworkUpdatedAt || meta.examUpdatedAt;
+  if (ts) {
+    const prefix = meta.partial ? "部分更新：" : "最后更新：";
+    $("#lastUpdate").textContent = prefix + ts.replace("T", " ").slice(0, 16);
+    $("#lastUpdate").title = meta.partial ? (meta.errors || []).join("\n") : "";
+  }
+}
+
+// ---------- 渲染 ----------
+
+function renderCourseFilter() {
+  const names = new Set();
+  [...state.homework, ...state.exam].forEach((it) => names.add(it.courseName));
+  const sel = $("#filterCourse");
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">全部课程</option>';
+  [...names].sort().forEach((n) => {
+    const opt = document.createElement("option");
+    opt.value = n;
+    opt.textContent = n;
+    sel.appendChild(opt);
+  });
+  sel.value = cur;
+}
+
+function renderStatusFilter() {
+  const statuses = state.tab === "homework"
+    ? [["待交", "待交"], ["已交", "已交"], ["已过期", "已过期"]]
+    : [["待考", "待考"], ["已交", "已交"], ["已过期", "已过期"]];
+  const select = $("#filterStatus");
+  const allowed = new Set(statuses.map(([value]) => value));
+  if (state.filters.status && !allowed.has(state.filters.status)) {
+    state.filters.status = "";
+  }
+  select.innerHTML = '<option value="">全部状态</option>';
+  statuses.forEach(([value, label]) => {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    select.appendChild(option);
+  });
+  select.value = state.filters.status;
+}
+
+function getCurrentList() {
+  return state.tab === "homework" ? state.homework : state.exam;
+}
+
+function applyFilters(list) {
+  const f = state.filters;
+  return list.filter((it) => {
+    if (f.course && it.courseName !== f.course) return false;
+    if (f.status && effectiveStatus(it) !== f.status) return false;
+    if (f.dateFrom) {
+      const t = parseTime(it.endTime);
+      if (!t || t < new Date(f.dateFrom + "T00:00:00")) return false;
+    }
+    if (f.dateTo) {
+      const t = parseTime(it.endTime);
+      if (!t || t > new Date(f.dateTo + "T23:59:59")) return false;
+    }
+    return true;
+  }).sort((a, b) => {
+    if (f.sort === "course") return (a.courseName || "").localeCompare(b.courseName || "");
+    const ta = parseTime(a.endTime);
+    const tb = parseTime(b.endTime);
+    if (f.sort === "remaining") {
+      // 剩余时间升序（最紧急在前），无截止时间放最后
+      if (!ta && !tb) return 0;
+      if (!ta) return 1;
+      if (!tb) return -1;
+      return ta - tb;
+    }
+    // 默认按截止时间
+    if (!ta && !tb) return 0;
+    if (!ta) return 1;
+    if (!tb) return -1;
+    return ta - tb;
+  });
+}
+
+function render() {
+  renderCourseFilter();
+  const list = applyFilters(getCurrentList());
+  const container = $("#listContainer");
+
+  if (list.length === 0) {
+    container.innerHTML =
+      '<div class="empty-state">' +
+      (getCurrentList().length === 0
+        ? "暂无数据。点击右上角「刷新数据」抓取，或先完成配置。"
+        : "没有符合筛选条件的任务 🎉") +
+      "</div>";
+    return;
+  }
+
+  container.innerHTML = list
+    .map((it) => {
+      const rem = formatRemaining(it);
+      const status = effectiveStatus(it);
+      const deadlineLabel = it.endTimeEstimated || (state.tab === "homework" && it.endTime)
+        ? "预计截止"
+        : "截止";
+      const taskUrl = safeTaskUrl(it.url);
+      return `
+        <div class="item">
+          <div class="item-main">
+            <div class="item-title">
+              <a href="${escapeHtml(taskUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(it.title)}</a>
+            </div>
+            <div class="item-course">📖 ${escapeHtml(it.courseName)}</div>
+            <div class="item-time">
+              <span class="remaining ${rem.cls}">${rem.text}</span>
+              <span class="deadline">${deadlineLabel}：${formatDeadline(it.endTime ? escapeHtml(it.endTime) : "")}</span>
+            </div>
+          </div>
+          ${statusTextToBadge(status)}
+        </div>
+      `;
+    })
+    .join("");
+}
+
+// ---------- 刷新 ----------
+
+async function doRefresh() {
+  const btn = $("#btnRefresh");
+  const container = $("#listContainer");
+  btn.disabled = true;
+  btn.textContent = "抓取中…";
+  container.innerHTML =
+    '<div class="loading-tip">正在抓取课程列表…请稍候（首次可能较慢）</div>';
+
+  try {
+    const res = await api(`${API_BASE}/refresh`, { method: "POST" });
+    if (!res.ok) {
+      container.innerHTML = `<div class="empty-state">❌ ${escapeHtml(res.error)}</div>`;
+      // 若是登录态失效，弹出配置
+      if (res.error && res.error.includes("登录态")) {
+        openSetup();
+      }
+    } else {
+      if (res.errors && res.errors.length) {
+        alert("部分课程抓取失败：\n" + res.errors.join("\n"));
+      }
+      await loadData();
+      await loadMeta();
+    }
+  } catch (e) {
+    container.innerHTML = `<div class="empty-state">❌ 请求失败：${escapeHtml(e.message)}</div>`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "🔄 刷新数据";
+  }
+}
+
+// ---------- 配置向导 ----------
+
+function openSetup() {
+  $("#setupModal").classList.remove("hidden");
+  loadConfigStatus();
+}
+
+function closeSetup() {
+  $("#setupModal").classList.add("hidden");
+}
+
+async function loadConfigStatus() {
+  const cfg = await api(`${API_BASE}/config`);
+  $("#onboardBanner").classList.toggle("hidden", cfg.hasCookie);
+  $("#cookieStatus").textContent = cfg.hasCookie
+    ? "✅ 已配置 Cookie"
+    : "⚠️ 尚未配置 Cookie";
+}
+
+async function saveCookie() {
+  const cookie = $("#cookieInput").value.trim();
+  if (!cookie) {
+    $("#cookieStatus").textContent = "⚠️ 请先粘贴 Cookie";
+    return;
+  }
+  const res = await api(`${API_BASE}/config/cookie`, {
+    method: "POST",
+    body: JSON.stringify({ cookie }),
+  });
+  if (res.ok) {
+    $("#cookieStatus").textContent = res.loginValid
+      ? "✅ 保存成功，登录态有效"
+      : "⚠️ 已保存，但登录态验证未通过，请检查 Cookie 是否完整";
+    loadConfigStatus();
+  } else {
+    $("#cookieStatus").textContent = "❌ " + (res.error || "保存失败");
+  }
+}
+
+// ---------- 事件绑定 ----------
+
+function bindEvents() {
+  $("#btnTheme").addEventListener("click", toggleTheme);
+  document.querySelectorAll(".tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      state.tab = tab.dataset.tab;
+      document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
+      tab.classList.add("active");
+      renderStatusFilter();
+      render();
+    });
+  });
+
+  $("#btnRefresh").addEventListener("click", doRefresh);
+  $("#btnGoSetup").addEventListener("click", openSetup);
+  $("#btnCloseModal").addEventListener("click", closeSetup);
+  $("#btnSaveCookie").addEventListener("click", saveCookie);
+
+  $("#filterCourse").addEventListener("change", (e) => {
+    state.filters.course = e.target.value;
+    render();
+  });
+  $("#filterStatus").addEventListener("change", (e) => {
+    state.filters.status = e.target.value;
+    render();
+  });
+  $("#filterDateFrom").addEventListener("change", (e) => {
+    state.filters.dateFrom = e.target.value;
+    render();
+  });
+  $("#filterDateTo").addEventListener("change", (e) => {
+    state.filters.dateTo = e.target.value;
+    render();
+  });
+  $("#filterSort").addEventListener("change", (e) => {
+    state.filters.sort = e.target.value;
+    render();
+  });
+  $("#btnClearFilter").addEventListener("click", () => {
+    state.filters = { course: "", status: "", dateFrom: "", dateTo: "", sort: "endTime" };
+    $("#filterCourse").value = "";
+    $("#filterStatus").value = "";
+    $("#filterDateFrom").value = "";
+    $("#filterDateTo").value = "";
+    $("#filterSort").value = "endTime";
+    render();
+  });
+}
+
+function applyTheme(theme) {
+  const value = theme === "dark" ? "dark" : "light";
+  document.documentElement.dataset.theme = value;
+  $("#btnTheme").textContent = value === "dark" ? "☀" : "☾";
+}
+
+function toggleTheme() {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  localStorage.setItem("theme", next);
+  applyTheme(next);
+}
+
+// ---------- 初始化 ----------
+
+async function init() {
+  const savedTheme = localStorage.getItem("theme");
+  const preferredTheme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  applyTheme(savedTheme || preferredTheme);
+  bindEvents();
+  renderStatusFilter();
+  await loadConfigStatus();
+  await loadCourses();
+  await loadData();
+  await loadMeta();
+}
+
+init();

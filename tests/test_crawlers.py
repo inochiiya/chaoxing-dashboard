@@ -1,0 +1,98 @@
+import unittest
+from datetime import datetime
+
+import requests
+
+from crawler.auth import build_session
+from crawler.courses import _extract_courses
+from crawler.exam import _classify_status as classify_exam
+from crawler.exam import _extract_exams
+from crawler.homework import _extract_works
+
+
+COURSE = {
+    "courseId": "100",
+    "classId": "200",
+    "cpi": "300",
+    "name": "测试课程",
+}
+
+
+class AuthTests(unittest.TestCase):
+    def test_cookie_is_not_duplicated_across_domains(self):
+        session = build_session("uid=123; token=abc")
+        request = requests.Request("GET", "https://mooc1.chaoxing.com/example")
+        header = session.prepare_request(request).headers["Cookie"]
+
+        self.assertEqual(header.count("uid=123"), 1)
+        self.assertEqual(header.count("token=abc"), 1)
+
+
+class CourseParserTests(unittest.TestCase):
+    def test_parses_course_without_relying_on_attribute_order(self):
+        html = """
+        <li clazzId="200" class="clearfix course" personId="300" courseId="100">
+          <a href="/visit/stucoursemiddle?clazzid=200&amp;cpi=300&amp;courseid=100">
+            <span title="Web &amp; API" class="overHidden2 course-name">Web &amp; API</span>
+          </a>
+        </li>
+        """
+
+        self.assertEqual(
+            _extract_courses(html),
+            [{"courseId": "100", "classId": "200", "cpi": "300", "name": "Web & API"}],
+        )
+
+
+class HomeworkParserTests(unittest.TestCase):
+    def test_parses_task_and_marks_deadline_as_estimated(self):
+        html = """
+        <li aria-label="第一章 ; 未交" data="/mooc-ans/mooc2/work/task?workId=9&amp;answerId=0"
+            onclick="goTask(this);">
+          <p class="fl overHidden2">第一章</p>
+          <p class="fl status">未交</p>
+          <div class="notOver time">剩余1天2小时3分钟</div>
+        </li>
+        """
+
+        items = _extract_works(html, COURSE, datetime(2026, 11, 27, 10, 0))
+
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["workId"], "9")
+        self.assertEqual(items[0]["status"], "待交")
+        self.assertEqual(items[0]["endTime"], "2026-11-28 12:03")
+        self.assertTrue(items[0]["endTimeEstimated"])
+
+    def test_uses_expired_time_text_when_no_deadline_exists(self):
+        html = """
+        <li data="https://example.test/task?workId=10" onclick="goTask(this);">
+          <p class="overHidden2">旧作业</p><p class="status">未交</p>
+          <div class="time over">已截止</div>
+        </li>
+        """
+
+        item = _extract_works(html, COURSE, datetime(2026, 11, 27))[0]
+        self.assertEqual(item["status"], "已过期")
+
+
+class ExamParserTests(unittest.TestCase):
+    def test_pending_review_is_submitted(self):
+        self.assertEqual(classify_exam("待批阅", None), "已交")
+
+    def test_parses_go_test_arguments_and_deduplicates(self):
+        item = """
+        <li><div onclick="goTest('100', 99, 88, '2026-12-01 23:59:00.0', 3600, 0, 'abc', '待做');">
+          <p class="overHidden2 fl">期末测试</p><p class="status fl">待做</p>
+        </div></li>
+        """
+
+        exams = _extract_exams(item + item, COURSE, datetime(2026, 11, 27))
+
+        self.assertEqual(len(exams), 1)
+        self.assertEqual(exams[0]["examId"], "99")
+        self.assertEqual(exams[0]["endTime"], "2026-12-01 23:59")
+        self.assertEqual(exams[0]["status"], "待考")
+
+
+if __name__ == "__main__":
+    unittest.main()

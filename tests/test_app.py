@@ -1,0 +1,110 @@
+import unittest
+from unittest.mock import MagicMock, patch
+
+import app as dashboard
+
+
+class AppTests(unittest.TestCase):
+    def setUp(self):
+        dashboard.app.config["TESTING"] = True
+        self.client = dashboard.app.test_client()
+
+    def test_cached_endpoints_are_available(self):
+        for path in ("/", "/api/courses", "/api/homework", "/api/exam"):
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 200)
+            response.close()
+
+    @patch("app.save_config")
+    @patch("app.verify_login", return_value=False)
+    def test_invalid_cookie_is_not_saved(self, _verify_login, save_config):
+        response = self.client.post(
+            "/api/config/cookie",
+            json={"cookie": "uid=invalid"},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(response.get_json()["ok"])
+        save_config.assert_not_called()
+
+    def test_refresh_lock_rejects_overlapping_refresh(self):
+        dashboard._REFRESH_LOCK.acquire()
+        try:
+            response = self.client.post("/api/refresh")
+        finally:
+            dashboard._REFRESH_LOCK.release()
+
+        self.assertEqual(response.status_code, 409)
+
+    def test_cross_site_post_is_rejected(self):
+        response = self.client.post(
+            "/api/refresh",
+            headers={"Origin": "https://attacker.example"},
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_api_disables_caching_and_adds_security_headers(self):
+        response = self.client.get("/api/meta")
+
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+
+    def test_course_merge_replaces_only_matching_course(self):
+        old = [
+            {"courseId": "1", "classId": "a", "title": "old"},
+            {"courseId": "2", "classId": "b", "title": "keep"},
+        ]
+        course = {"courseId": "1", "classId": "a"}
+        new = [{"courseId": "1", "classId": "a", "title": "new"}]
+
+        merged = dashboard._merge_course_items(old, course, new)
+
+        self.assertEqual([item["title"] for item in merged], ["keep", "new"])
+
+    def test_partial_refresh_retains_failed_course_cache(self):
+        courses = [
+            {"courseId": "1", "classId": "a", "name": "课程一"},
+            {"courseId": "2", "classId": "b", "name": "课程二"},
+        ]
+        old_homework = [
+            {"courseId": "1", "classId": "a", "title": "旧一"},
+            {"courseId": "2", "classId": "b", "title": "旧二"},
+        ]
+        new_homework = [{"courseId": "1", "classId": "a", "title": "新一"}]
+        saved = {}
+
+        def load_cache(name):
+            return {"items": old_homework} if name == "homework" else {"items": []}
+
+        def save_cache(name, value):
+            saved[name] = value
+
+        def fetch_homework(course, **_kwargs):
+            if course["courseId"] == "2":
+                raise RuntimeError("temporary failure")
+            return new_homework
+
+        fake_session = MagicMock()
+        with (
+            patch("app.build_session", return_value=fake_session),
+            patch("app.verify_login", return_value=True),
+            patch("app.fetch_courses", return_value=courses),
+            patch("app.fetch_course_encs", return_value={"work": "a" * 32, "exam": "b" * 32}),
+            patch("app.fetch_homework", side_effect=fetch_homework),
+            patch("app.fetch_exam", return_value=[]),
+            patch("app._load_cache", side_effect=load_cache),
+            patch("app._save_cache", side_effect=save_cache),
+            patch("app.time.sleep"),
+        ):
+            response = self.client.post("/api/refresh")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.get_json()["partial"])
+        titles = {item["title"] for item in saved["homework"]["items"]}
+        self.assertEqual(titles, {"新一", "旧二"})
+        fake_session.close.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()
