@@ -37,6 +37,11 @@ function effectiveStatus(item) {
   if (["待批阅", "待批改", "已完成", "已提交", "已批阅", "已批改"].some((value) => rawStatus.includes(value))) {
     return "已交";
   }
+  if (item.status === "已过期" && !item.deadlineExpired && !item.endTime && !item.rawTime) {
+    // Correct ambiguous records produced by the previous missing-time heuristic.
+    if (state.tab === "homework" && item.rawTime === "" && rawStatus.trim() === "未交") return "待交";
+    if (state.tab === "exam" && ["未交", "未提交", "待做"].includes(rawStatus.trim())) return "待考";
+  }
   if (!["待交", "待考"].includes(item.status) || !item.endTime) return item.status;
   const end = parseTime(item.endTime);
   return end && end.getTime() < Date.now() ? "已过期" : item.status;
@@ -253,7 +258,7 @@ function render() {
             <div class="item-course">📖 ${courseLink ? `<a href="${escapeHtml(courseLink)}" target="_blank" rel="noopener noreferrer" title="打开学习通课程">${courseName}</a>` : courseName}</div>
             <div class="item-time">
               <span class="remaining ${rem.cls}">${rem.text}</span>
-              <span class="deadline">${deadlineLabel}：${formatDeadline(it.endTime ? escapeHtml(it.endTime) : "")}</span>
+              <span class="deadline">${deadlineLabel}：${status === "已过期" && !it.endTime ? "时间未提供" : formatDeadline(it.endTime ? escapeHtml(it.endTime) : "")}</span>
             </div>
           </div>
           ${statusTextToBadge(status)}

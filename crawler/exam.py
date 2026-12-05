@@ -36,7 +36,7 @@ def _classify_status(
     )
     if any(value in text for value in submitted):
         return "已交"
-    if any(value in text for value in ("已过期", "已结束", "已截止")):
+    if any(value in text for value in ("已过期", "已结束", "已截止", "缺考", "未参加")):
         return "已过期"
     if end_time:
         try:

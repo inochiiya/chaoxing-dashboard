@@ -45,6 +45,47 @@ class CourseParserTests(unittest.TestCase):
 
 
 class HomeworkParserTests(unittest.TestCase):
+    def test_unsubmitted_without_deadline_stays_pending(self):
+        html = """
+        <li data="/task?workId=11" onclick="goTask(this);">
+          <p class="overHidden2">旧作业</p><p class="status">未交</p>
+        </li>
+        """
+        item = _extract_works(html, COURSE, datetime(2026, 11, 27))[0]
+        self.assertEqual(item["status"], "待交")
+        self.assertIsNone(item["endTime"])
+
+    def test_expired_class_without_time_text(self):
+        html = """
+        <li data="/task?workId=12" onclick="goTask(this);">
+          <p class="overHidden2">旧作业</p><p class="status">未交</p>
+          <div class="time over"></div>
+        </li>
+        """
+        item = _extract_works(html, COURSE, datetime(2026, 11, 27))[0]
+        self.assertEqual(item["status"], "已过期")
+        self.assertIsNone(item["endTime"])
+
+    def test_icons_distinguish_closed_homework_from_unlimited_homework(self):
+        html = """
+        <li data="/task?workId=13" onclick="goTask(this);">
+          <div class="tag work-icon icon-zy"></div>
+          <p class="overHidden2">无截止作业</p><p class="status fl">未交</p>
+        </li>
+        <li data="/task?workId=14" onclick="goTask(this);">
+          <div class="tag work-icon icon-zy-g"></div>
+          <p class="overHidden2">过期作业</p><p class="status fl">未交</p>
+        </li>
+        <li data="/task?workId=15" onclick="goTask(this);">
+          <div class="tag work-icon icon-zy-g"></div>
+          <p class="overHidden2">已完成作业</p><p class="status fl">待批阅</p>
+        </li>
+        """
+        items = _extract_works(html, COURSE, datetime(2026, 11, 27))
+        self.assertEqual([item["status"] for item in items], ["待交", "已过期", "已交"])
+        self.assertEqual([item["deadlineExpired"] for item in items], [False, True, False])
+        self.assertIsNone(items[1]["endTime"])
+
     def test_parses_task_and_marks_deadline_as_estimated(self):
         html = """
         <li aria-label="第一章 ; 未交" data="/mooc-ans/mooc2/work/task?workId=9&amp;answerId=0"
@@ -76,6 +117,12 @@ class HomeworkParserTests(unittest.TestCase):
 
 
 class ExamParserTests(unittest.TestCase):
+    def test_missing_deadline_for_unsubmitted_exam(self):
+        self.assertEqual(classify_exam("待做", None), "待考")
+        self.assertEqual(classify_exam("缺考", None), "已过期")
+        self.assertEqual(classify_exam("未开始", None), "待考")
+        self.assertEqual(classify_exam("待批阅", None), "已交")
+
     def test_pending_review_is_submitted(self):
         self.assertEqual(classify_exam("待批阅", None), "已交")
 

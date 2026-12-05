@@ -20,6 +20,9 @@ def _parse_relative_time(text: str, now: datetime) -> str | None:
         (r"剩余(\d+)小时(\d+)分钟", ("hours", "minutes")),
         (r"剩余(\d+)分钟", ("minutes",)),
         (r"剩余(\d+)天", ("days",)),
+        (r"剩余(\d+)小时", ("hours",)),
+        (r"剩余(\d+)秒", ("seconds",)),
+        (r"剩余(\d+)天(\d+)分钟", ("days", "minutes")),
     )
     for pattern, units in patterns:
         match = re.fullmatch(pattern, text)
@@ -86,9 +89,19 @@ def _extract_works(html: str, course: dict, now: datetime) -> list[dict]:
         if not raw_status and ";" in aria_label:
             raw_status = aria_label.rsplit(";", 1)[-1].strip()
 
-        raw_time = node_text(item.select_one(".time"))
+        time_element = item.select_one(".time")
+        raw_time = node_text(time_element)
         end_time = _parse_relative_time(raw_time, now)
         status = _classify_status(f"{raw_status} {raw_time}", end_time, now)
+        # The real homework list uses a grey icon for closed tasks.
+        # Submitted tasks may also be grey, so submission takes precedence.
+        closed_marker = bool(
+            item.select_one(".work-icon.icon-zy-g")
+            or item.select_one(".time.over")
+        )
+        if status == "待交" and closed_marker:
+            status = "已过期"
+        deadline_expired = status == "已过期"
 
         works.append(
             {
@@ -99,6 +112,8 @@ def _extract_works(html: str, course: dict, now: datetime) -> list[dict]:
                 "courseName": course.get("name", ""),
                 "status": status,
                 "rawStatus": raw_status,
+                "rawTime": raw_time,
+                "deadlineExpired": deadline_expired,
                 "endTime": end_time,
                 "endTimeEstimated": bool(end_time),
                 "url": task_url,
