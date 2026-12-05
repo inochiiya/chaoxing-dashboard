@@ -92,6 +92,23 @@ function safeTaskUrl(value) {
   }
 }
 
+function courseUrl(item) {
+  const course = state.courses.find((entry) =>
+    String(entry.courseId) === String(item.courseId) &&
+    String(entry.classId) === String(item.classId)
+  );
+  const courseId = String(course?.courseId ?? "");
+  const classId = String(course?.classId ?? "");
+  const cpi = String(course?.cpi ?? "");
+  if (![courseId, classId, cpi].every((value) => /^\d+$/.test(value))) return "";
+
+  const url = new URL("https://mooc1.chaoxing.com/mooc-ans/visit/stucoursemiddle");
+  url.search = new URLSearchParams({
+    courseid: courseId, clazzid: classId, vc: "1", cpi, ismooc2: "1", v: "2",
+  });
+  return url.href;
+}
+
 // ---------- API ----------
 
 async function api(path, options = {}) {
@@ -225,13 +242,15 @@ function render() {
         ? "预计截止"
         : "截止";
       const taskUrl = safeTaskUrl(it.url);
+      const courseLink = courseUrl(it);
+      const courseName = escapeHtml(it.courseName);
       return `
         <div class="item">
           <div class="item-main">
             <div class="item-title">
               <a href="${escapeHtml(taskUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(it.title)}</a>
             </div>
-            <div class="item-course">📖 ${escapeHtml(it.courseName)}</div>
+            <div class="item-course">📖 ${courseLink ? `<a href="${escapeHtml(courseLink)}" target="_blank" rel="noopener noreferrer" title="打开学习通课程">${courseName}</a>` : courseName}</div>
             <div class="item-time">
               <span class="remaining ${rem.cls}">${rem.text}</span>
               <span class="deadline">${deadlineLabel}：${formatDeadline(it.endTime ? escapeHtml(it.endTime) : "")}</span>
@@ -266,6 +285,7 @@ async function doRefresh() {
       if (res.errors && res.errors.length) {
         alert("部分课程抓取失败：\n" + res.errors.join("\n"));
       }
+      await loadCourses();
       await loadData();
       await loadMeta();
     }
