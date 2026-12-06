@@ -8,6 +8,11 @@ class AppTests(unittest.TestCase):
     def setUp(self):
         dashboard.app.config["TESTING"] = True
         self.client = dashboard.app.test_client()
+        self.proxy_headers = {"X-Inochi-Chaoxing-Proxy-Token": "a" * 64}
+        token_patch = patch("app.PROXY_TOKEN_FILE")
+        self.token_file = token_patch.start()
+        self.addCleanup(token_patch.stop)
+        self.token_file.read_text.return_value = "a" * 64
 
     def test_cached_endpoints_are_available(self):
         for path in ("/", "/api/courses", "/api/homework", "/api/exam"):
@@ -21,6 +26,7 @@ class AppTests(unittest.TestCase):
         response = self.client.post(
             "/api/config/cookie",
             json={"cookie": "uid=invalid"},
+            headers=self.proxy_headers,
         )
 
         self.assertEqual(response.status_code, 400)
@@ -30,7 +36,7 @@ class AppTests(unittest.TestCase):
     def test_refresh_lock_rejects_overlapping_refresh(self):
         dashboard._REFRESH_LOCK.acquire()
         try:
-            response = self.client.post("/api/refresh")
+            response = self.client.post("/api/refresh", headers=self.proxy_headers)
         finally:
             dashboard._REFRESH_LOCK.release()
 
@@ -39,10 +45,34 @@ class AppTests(unittest.TestCase):
     def test_cross_site_post_is_rejected(self):
         response = self.client.post(
             "/api/refresh",
-            headers={"Origin": "https://attacker.example"},
+            headers={**self.proxy_headers, "Origin": "https://attacker.example"},
         )
 
         self.assertEqual(response.status_code, 403)
+
+    def test_proxy_auth_is_required_for_writes(self):
+        for path in ("/api/config/cookie", "/api/refresh"):
+            for headers in ({}, {"X-Inochi-Chaoxing-Proxy-Token": "b" * 64}):
+                with self.subTest(path=path, headers=headers):
+                    self.assertEqual(self.client.post(path, headers=headers).status_code, 403)
+
+        self.token_file.read_text.side_effect = FileNotFoundError
+        self.assertEqual(
+            self.client.post("/api/config/cookie", headers=self.proxy_headers).status_code, 403
+        )
+
+    def test_https_origin_through_local_proxy(self):
+        response = self.client.post(
+            "/api/config/cookie",
+            base_url="http://inochi.top",
+            headers={
+                **self.proxy_headers,
+                "Origin": "https://inochi.top",
+                "Sec-Fetch-Site": "same-origin",
+                "X-Forwarded-Proto": "https",
+            },
+        )
+        self.assertEqual(response.status_code, 400)  # Handler rejects an empty Cookie.
 
     def test_api_disables_caching_and_adds_security_headers(self):
         response = self.client.get("/api/meta")
@@ -97,7 +127,7 @@ class AppTests(unittest.TestCase):
             patch("app._save_cache", side_effect=save_cache),
             patch("app.time.sleep"),
         ):
-            response = self.client.post("/api/refresh")
+            response = self.client.post("/api/refresh", headers=self.proxy_headers)
 
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.get_json()["partial"])

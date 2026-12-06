@@ -24,7 +24,7 @@ pip install -r requirements.txt
 
 **方式一（推荐）：网页配置向导**
 
-启动程序后打开页面，按页面引导完成 Cookie 配置。作业和考试所需的 enc 参数会自动提取。
+在主站仓库初始化看板的 Basic Auth 后，通过主站入口登录，再按页面引导完成 Cookie 配置。直接访问 Flask 端口时，可查看缓存，更新 Cookie 和刷新数据须经登录的 Nginx 入口。作业和考试所需的 enc 参数会自动提取。
 
 **方式二：手动配置文件**
 
@@ -53,14 +53,14 @@ python app.py
 
 接入 `inochi-web-stack` 后的主站入口：<http://127.0.0.1/apps/chaoxing/>
 
-应用后端仅监听 `127.0.0.1:18100`，由本机 Nginx 反向代理；端口约定见主站的 `PROJECT_PORTS.md`。
+应用后端只监听 `127.0.0.1:18100`，由本机 Nginx 反向代理。写接口校验 Nginx 在通过 Basic Auth 后附加的代理凭据。主站的初始化脚本将凭据保存至本机 `data/chaoxing-proxy-token`。
 
 如使用 `inochi-web-stack`，可在主站目录运行 `Quick-Start-All.bat`。它会验证并启动 Nginx、按本机注册表启动项目，然后打开主站。主站仓库与本项目保持独立，不要求使用固定磁盘路径。
 
 ## 隐私与版本控制
 
 - `config/account.json` 保存完整登录 Cookie，只能保留在本机。
-- `data/` 保存课程、作业和考试缓存，可能包含个人及课程信息。
+- `data/` 保存课程、作业和考试缓存，以及本机代理凭据，可能包含个人及课程信息。
 - `logs/` 保存应用和访问日志。
 - 上述内容以及 `.env`、本机接入备份、虚拟环境和编辑器配置均已被 `.gitignore` 排除。
 - 分享日志、截图或故障信息前仍应检查是否包含账号、课程或请求信息。

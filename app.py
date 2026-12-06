@@ -1,5 +1,6 @@
 """Flask entry point and API routes for the local dashboard."""
 
+import hmac
 import json
 import logging
 import os
@@ -11,7 +12,6 @@ import webbrowser
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from flask import Flask, jsonify, request, send_from_directory
 
@@ -24,6 +24,7 @@ from crawler.homework import fetch_homework
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 DATA_DIR = BASE_DIR / "data"
+PROXY_TOKEN_FILE = DATA_DIR / "chaoxing-proxy-token"
 LOG_DIR = BASE_DIR / "logs"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -119,15 +120,29 @@ BROWSER_URL = os.environ.get(
 
 @app.before_request
 def protect_local_api():
-    """Reject browser cross-site writes to the loopback application."""
-    if request.method not in {"POST", "PUT", "PATCH", "DELETE"}:
+    """Require the authenticated local proxy for writes."""
+    if request.method in {"GET", "HEAD", "OPTIONS"}:
         return None
+
+    try:
+        expected_token = PROXY_TOKEN_FILE.read_text(encoding="ascii").strip()
+    except (OSError, UnicodeError):
+        expected_token = ""
+    supplied_token = request.headers.get("X-Inochi-Chaoxing-Proxy-Token", "")
+    if (
+        not re.fullmatch(r"[0-9a-f]{64}", expected_token)
+        or not re.fullmatch(r"[0-9a-f]{64}", supplied_token)
+        or not hmac.compare_digest(expected_token, supplied_token)
+    ):
+        return jsonify({"ok": False, "error": "请通过主站登录后再执行此操作"}), 403
+
+    # Nginx sets the external scheme after passing Basic Auth and admission checks.
     origin = request.headers.get("Origin")
-    if not origin:
-        return None
-    origin_host = urlsplit(origin).hostname
-    request_host = request.host.split(":", 1)[0].strip("[]")
-    if origin_host != request_host:
+    scheme = request.headers.get("X-Forwarded-Proto", request.scheme)
+    fetch_site = request.headers.get("Sec-Fetch-Site")
+    if (origin and origin != f"{scheme}://{request.host}") or (
+        fetch_site and fetch_site != "same-origin"
+    ):
         return jsonify({"ok": False, "error": "拒绝跨站请求"}), 403
     return None
 
