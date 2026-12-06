@@ -6,6 +6,7 @@ const state = {
   homework: [],
   exam: [],
   filters: {
+    title: "",
     course: "",
     status: "",
     dateFrom: "",
@@ -193,6 +194,7 @@ function getCurrentList() {
 
 function applyFilters(list) {
   const f = state.filters;
+  const titleQuery = f.title.trim().toLowerCase();
   return list.filter((it) => {
     if (f.course && it.courseName !== f.course) return false;
     if (f.status && effectiveStatus(it) !== f.status) return false;
@@ -204,7 +206,7 @@ function applyFilters(list) {
       const t = parseTime(it.endTime);
       if (!t || t > new Date(f.dateTo + "T23:59:59")) return false;
     }
-    return true;
+    return !titleQuery || String(it.title ?? "").toLowerCase().includes(titleQuery);
   }).sort((a, b) => {
     if (f.sort === "course") return (a.courseName || "").localeCompare(b.courseName || "");
     const ta = parseTime(a.endTime);
@@ -230,12 +232,13 @@ function render() {
   const container = $("#listContainer");
 
   if (list.length === 0) {
-    container.innerHTML =
-      '<div class="empty-state">' +
-      (getCurrentList().length === 0
-        ? "暂无数据。点击右上角「刷新数据」抓取，或先完成配置。"
-        : "没有符合筛选条件的任务 🎉") +
-      "</div>";
+    let message = "没有符合筛选条件的任务 🎉";
+    if (getCurrentList().length === 0) {
+      message = "暂无数据。点击右上角「刷新数据」抓取，或先完成配置。";
+    } else if (state.filters.title.trim()) {
+      message = "没有匹配的标题。试试其他关键词，或调整筛选条件。";
+    }
+    container.innerHTML = `<div class="empty-state">${message}</div>`;
     return;
   }
 
@@ -360,6 +363,10 @@ function bindEvents() {
   $("#btnCloseModal").addEventListener("click", closeSetup);
   $("#btnSaveCookie").addEventListener("click", saveCookie);
 
+  $("#filterTitle").addEventListener("input", (e) => {
+    state.filters.title = e.target.value;
+    render();
+  });
   $("#filterCourse").addEventListener("change", (e) => {
     state.filters.course = e.target.value;
     render();
@@ -381,7 +388,8 @@ function bindEvents() {
     render();
   });
   $("#btnClearFilter").addEventListener("click", () => {
-    state.filters = { course: "", status: "", dateFrom: "", dateTo: "", sort: "endTime" };
+    state.filters = { title: "", course: "", status: "", dateFrom: "", dateTo: "", sort: "endTime" };
+    $("#filterTitle").value = "";
     $("#filterCourse").value = "";
     $("#filterStatus").value = "";
     $("#filterDateFrom").value = "";

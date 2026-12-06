@@ -1,4 +1,6 @@
 :root {
+  /* Keep the layout stable when filtering removes the vertical scrollbar. */
+  scrollbar-gutter: stable;
   --bg: #f4f4f5;
   --card: rgba(255, 255, 255, 0.88);
   --text: #18181b;
