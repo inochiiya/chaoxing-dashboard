@@ -7,7 +7,7 @@ from datetime import datetime
 from io import StringIO
 
 from .auth import build_session
-from .common import absolute_url, fetch_course_encs, node_text, parse_html
+from .common import absolute_url, fetch_course_encs, iter_list_pages, node_text, parse_html
 
 EXAM_LIST_URL = "https://mooc1.chaoxing.com/exam-ans/mooc2/exam/exam-list"
 
@@ -91,7 +91,7 @@ def _extract_exams(html: str, course: dict, now: datetime | None = None) -> list
             exam_id = answer_args[0].strip() if answer_args else ""
 
         title = node_text(title_element)
-        key = exam_id or f"{title}|{end_time or ''}"
+        key = (exam_id,) if exam_id else (title, end_time)
         if not title or key in seen:
             continue
         seen.add(key)
@@ -146,9 +146,16 @@ def fetch_exam(
             "enc": exam_enc,
             "t": str(int(time.time() * 1000)),
         }
-        response = session.get(EXAM_LIST_URL, params=params, timeout=15)
-        response.raise_for_status()
-        return _extract_exams(response.text, course)
+        now = datetime.now()
+        exams = {}
+        for page, html in enumerate(iter_list_pages(session, EXAM_LIST_URL, params), start=1):
+            items = _extract_exams(html, course, now)
+            if page > 1 and (not exams or not items):
+                raise ValueError("学习通考试分页缺少可读取的记录")
+            for item in items:
+                key = (item["examId"],) if item["examId"] else (item["title"], item["endTime"])
+                exams.setdefault(key, item)
+        return list(exams.values())
     finally:
         if owns_session:
             session.close()

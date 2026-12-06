@@ -1,13 +1,14 @@
 import unittest
 from datetime import datetime
+from unittest.mock import Mock, patch
 
 import requests
 
 from crawler.auth import build_session
 from crawler.courses import _extract_courses
 from crawler.exam import _classify_status as classify_exam
-from crawler.exam import _extract_exams
-from crawler.homework import _extract_works
+from crawler.exam import _extract_exams, fetch_exam
+from crawler.homework import _extract_works, fetch_homework
 
 
 COURSE = {
@@ -139,6 +140,54 @@ class ExamParserTests(unittest.TestCase):
         self.assertEqual(exams[0]["examId"], "99")
         self.assertEqual(exams[0]["endTime"], "2026-12-01 23:59")
         self.assertEqual(exams[0]["status"], "待考")
+
+
+class PaginationTests(unittest.TestCase):
+    def paged_response(self, rows, current):
+        html = f"""
+        <ul>{rows}</ul>
+        <div class="pageDiv" id="page"></div>
+        <script>
+          $("#page").paging({{
+            nowPage: {current}, pageNum: 2, buttonNum: 9,
+            callback: function(num) {{ location.href = "...&pageNum=" + num; }}
+          }});
+        </script>
+        """
+        return Mock(text=html)
+
+    @patch("crawler.common.sleep")
+    def test_fetches_all_pages_and_deduplicates_rows(self, _sleep):
+        for fetch, token, id_field, make_row in (
+            (
+                fetch_homework, "work_enc", "workId",
+                lambda id_: f'<li onclick="goTask(this);" data="/task?workId={id_}">'
+                f'<p class="overHidden2">作业 {id_}</p></li>',
+            ),
+            (
+                fetch_exam, "exam_enc", "examId",
+                lambda id_: f'<li><p class="overHidden2">考试 {id_}</p>'
+                f'<div onclick="viewExamAnswer({id_});"></div></li>',
+            ),
+        ):
+            with self.subTest(fetch=fetch.__name__):
+                session = Mock()
+                session.get.side_effect = [
+                    self.paged_response(make_row(101), 1),
+                    self.paged_response(make_row(101) + make_row(102), 2),
+                ]
+                items = fetch(COURSE, session=session, **{token: "test"})
+                self.assertEqual([item[id_field] for item in items], ["101", "102"])
+                first, second = [call.kwargs["params"] for call in session.get.call_args_list]
+                self.assertEqual(second, {**first, "pageNum": 2})
+
+    @patch("crawler.common.sleep")
+    def test_repeated_first_page_does_not_return_partial_results(self, _sleep):
+        session = Mock()
+        row = '<li onclick="goTask(this);" data="/task?workId=101"><p class="overHidden2">作业</p></li>'
+        session.get.return_value = self.paged_response(row, 1)
+        with self.assertRaisesRegex(ValueError, "第 2 页"):
+            fetch_homework(COURSE, session=session, work_enc="test")
 
 
 if __name__ == "__main__":

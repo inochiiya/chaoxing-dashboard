@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from urllib.parse import parse_qs, urlparse
 
 from .auth import build_session
-from .common import absolute_url, fetch_course_encs, node_text, parse_html
+from .common import absolute_url, fetch_course_encs, iter_list_pages, node_text, parse_html
 
 WORK_LIST_URL = "https://mooc1.chaoxing.com/mooc-ans/mooc2/work/list"
 
@@ -149,9 +149,14 @@ def fetch_homework(
             "stuenc": work_enc,
             "isdisplaytable": 2,
         }
-        response = session.get(WORK_LIST_URL, params=params, timeout=15)
-        response.raise_for_status()
-        return _extract_works(response.text, course, now)
+        works = {}
+        for page, html in enumerate(iter_list_pages(session, WORK_LIST_URL, params), start=1):
+            items = _extract_works(html, course, now)
+            if page > 1 and (not works or not items):
+                raise ValueError("学习通作业分页缺少可读取的记录")
+            for item in items:
+                works.setdefault(item["workId"], item)
+        return list(works.values())
     finally:
         if owns_session:
             session.close()
