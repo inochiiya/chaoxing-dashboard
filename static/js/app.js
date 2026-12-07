@@ -414,6 +414,11 @@ function toggleTheme() {
 // ---------- 初始化 ----------
 
 async function init() {
+  const source = new URLSearchParams(window.location.hash.slice(1)).get("from");
+  if (source === "inochi") {
+    $("#homeLink").href = "https://inochi.top/";
+  }
+
   const savedTheme = localStorage.getItem("theme");
   const preferredTheme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   applyTheme(savedTheme || preferredTheme);
