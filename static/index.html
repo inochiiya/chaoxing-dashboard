@@ -10,12 +10,17 @@
   <!-- 顶部导航 -->
   <header class="topbar">
     <div class="topbar-inner">
-      <h1 class="brand">📚 超星学习通 · 作业/考试看板</h1>
+      <h1 class="brand">超星学习通<span>作业与考试看板</span></h1>
       <div class="topbar-meta">
         <span id="lastUpdate" class="last-update">尚未抓取数据</span>
-        <a id="homeLink" class="btn btn-ghost" href="http://127.0.0.1/" title="返回主站" aria-label="返回主站">⌂</a>
-        <button id="btnTheme" class="btn btn-ghost icon-btn" title="切换主题" aria-label="切换主题">☾</button>
-        <button id="btnRefresh" class="btn btn-primary">🔄 刷新数据</button>
+        <a id="homeLink" class="btn btn-ghost icon-btn" href="http://127.0.0.1/" title="返回主站" aria-label="返回主站">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7M5 9v11h14V9M10 20v-6h4v6"/></svg>
+        </a>
+        <button id="btnTheme" class="btn btn-ghost icon-btn" title="切换到深色主题" aria-label="切换到深色主题">
+          <svg class="theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13a9 9 0 1 1-10-10 7 7 0 0 0 10 10Z"/></svg>
+          <svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg>
+        </button>
+        <button id="btnRefresh" class="btn btn-primary">刷新数据</button>
       </div>
     </div>
   </header>
@@ -40,40 +45,42 @@
     </div>
 
     <!-- 筛选区 -->
-    <div class="filters">
-      <div class="filter-item">
-        <label for="filterTitle">搜索标题</label>
-        <input id="filterTitle" type="search" placeholder="输入作业或考试名" />
-      </div>
-      <div class="filter-item">
-        <label>课程</label>
-        <select id="filterCourse"><option value="">全部课程</option></select>
-      </div>
-      <div class="filter-item">
-        <label>状态</label>
-        <select id="filterStatus">
-          <option value="">全部状态</option>
-        </select>
-      </div>
-      <div class="filter-item">
-        <label>截止从</label>
-        <input type="date" id="filterDateFrom" />
-      </div>
-      <div class="filter-item">
-        <label>至</label>
-        <input type="date" id="filterDateTo" />
-      </div>
-      <div class="filter-item">
-        <label>排序</label>
-        <select id="filterSort">
-          <option value="endTime">按截止时间</option>
-          <option value="remaining">按剩余时间</option>
-          <option value="course">按课程</option>
-        </select>
-      </div>
-      <div class="filter-item filter-spacer"></div>
-      <div class="filter-item">
-        <button id="btnClearFilter" class="btn btn-ghost">清空筛选</button>
+    <div id="filterSlot" class="filter-slot" tabindex="-1">
+      <div id="filters" class="filters">
+        <div class="filter-item">
+          <label for="filterTitle">搜索标题</label>
+          <input id="filterTitle" type="search" placeholder="输入作业或考试名" />
+        </div>
+        <div class="filter-item">
+          <label for="filterCourse">课程</label>
+          <select id="filterCourse"><option value="">全部课程</option></select>
+        </div>
+        <div class="filter-item">
+          <label for="filterStatus">状态</label>
+          <select id="filterStatus">
+            <option value="">全部状态</option>
+          </select>
+        </div>
+        <div class="filter-item">
+          <label for="filterDateFrom">截止从</label>
+          <input type="date" id="filterDateFrom" />
+        </div>
+        <div class="filter-item">
+          <label for="filterDateTo">截止至</label>
+          <input type="date" id="filterDateTo" />
+        </div>
+        <div class="filter-item">
+          <label for="filterSort">排序</label>
+          <select id="filterSort">
+            <option value="remaining" selected>紧急任务优先</option>
+            <option value="endTime">按截止时间</option>
+            <option value="course">按课程</option>
+          </select>
+        </div>
+        <div class="filter-item filter-spacer"></div>
+        <div class="filter-item">
+          <button id="btnClearFilter" class="btn btn-ghost">清空筛选</button>
+        </div>
       </div>
     </div>
 
@@ -140,7 +147,21 @@
     </div>
   </div>
 
-  <div id="refreshToast" class="refresh-toast" role="status"></div>
+  <div id="floatingFilters" class="floating-filters">
+    <section id="filterPanel" class="filter-panel" aria-labelledby="filterPanelTitle" inert>
+      <div class="filter-panel-header">
+        <h2 id="filterPanelTitle">筛选任务</h2>
+        <button id="btnCloseFilters" class="btn btn-ghost">完成</button>
+      </div>
+    </section>
+    <button id="btnFloatingFilters" class="btn floating-filter-btn" aria-expanded="false" aria-controls="filterPanel" inert>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h8m4 0h4M4 17h4m4 0h8"/><circle cx="14" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+      筛选
+    </button>
+  </div>
+  <div class="refresh-toast-viewport">
+    <div id="refreshToast" class="refresh-toast" role="status"></div>
+  </div>
   <script src="static/js/app.js"></script>
 </body>
 </html>

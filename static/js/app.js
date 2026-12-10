@@ -1,5 +1,7 @@
 // 超星学习通 作业/考试看板 前端逻辑
 
+const DEFAULT_SORT = "remaining";
+
 const state = {
   tab: "homework",
   courses: [],
@@ -12,7 +14,7 @@ const state = {
     status: "",
     dateFrom: "",
     dateTo: "",
-    sort: "endTime",
+    sort: DEFAULT_SORT,
   },
 };
 
@@ -34,7 +36,7 @@ function formatDeadline(s) {
   return s || "未设置";
 }
 
-function effectiveStatus(item) {
+function effectiveStatus(item, now = Date.now()) {
   const rawStatus = item.rawStatus || "";
   if (["待批阅", "待批改", "已完成", "已提交", "已批阅", "已批改"].some((value) => rawStatus.includes(value))) {
     return "已交";
@@ -46,7 +48,7 @@ function effectiveStatus(item) {
   }
   if (!["待交", "待考"].includes(item.status) || !item.endTime) return item.status;
   const end = parseTime(item.endTime);
-  return end && end.getTime() < Date.now() ? "已过期" : item.status;
+  return end && end.getTime() < now ? "已过期" : item.status;
 }
 
 function formatRemaining(item) {
@@ -201,8 +203,16 @@ function getCurrentList() {
   return state.tab === "homework" ? state.homework : state.exam;
 }
 
+function urgencyGroup(item, now) {
+  const status = effectiveStatus(item, now);
+  if (status === "已交") return 3;
+  if (status === "已过期") return 2;
+  return parseTime(item.endTime) ? 0 : 1;
+}
+
 function applyFilters(list) {
   const f = state.filters;
+  const now = Date.now();
   const titleQuery = f.title.trim().toLowerCase();
   return list.filter((it) => {
     if (f.course && it.courseName !== f.course) return false;
@@ -218,16 +228,12 @@ function applyFilters(list) {
     return !titleQuery || String(it.title ?? "").toLowerCase().includes(titleQuery);
   }).sort((a, b) => {
     if (f.sort === "course") return (a.courseName || "").localeCompare(b.courseName || "");
+    if (f.sort === "remaining") {
+      const difference = urgencyGroup(a, now) - urgencyGroup(b, now);
+      if (difference) return difference;
+    }
     const ta = parseTime(a.endTime);
     const tb = parseTime(b.endTime);
-    if (f.sort === "remaining") {
-      // 剩余时间升序（最紧急在前），无截止时间放最后
-      if (!ta && !tb) return 0;
-      if (!ta) return 1;
-      if (!tb) return -1;
-      return ta - tb;
-    }
-    // 默认按截止时间
     if (!ta && !tb) return 0;
     if (!ta) return 1;
     if (!tb) return -1;
@@ -299,9 +305,10 @@ async function doRefresh() {
   const container = $("#listContainer");
   const toast = $("#refreshToast");
   clearTimeout(refreshToastTimer);
+  toast.classList.remove("is-visible");
   toast.textContent = "";
   btn.disabled = true;
-  btn.textContent = "正在从学习通抓取…";
+  btn.textContent = "正在抓取…";
 
   try {
     const res = await api(`${API_BASE}/refresh`, { method: "POST" });
@@ -325,16 +332,15 @@ async function doRefresh() {
         $("#lastUpdate").textContent = "数据已抓取，部分页面信息加载失败";
       } else if (!res.partial && !res.errors?.length) {
         toast.textContent = "✓ 更新完成";
-        refreshToastTimer = setTimeout(() => {
-          toast.textContent = "";
-        }, 3000);
+        toast.classList.add("is-visible");
+        refreshToastTimer = setTimeout(() => toast.classList.remove("is-visible"), 3000);
       }
     }
   } catch (e) {
     container.innerHTML = `<div class="empty-state">❌ 请求失败：${escapeHtml(e.message)}</div>`;
   } finally {
     btn.disabled = false;
-    btn.textContent = "🔄 刷新数据";
+    btn.textContent = "刷新数据";
   }
 }
 
@@ -379,7 +385,82 @@ async function saveCookie() {
 
 // ---------- 事件绑定 ----------
 
+function bindFloatingFilters() {
+  const mobile = window.matchMedia("(max-width: 720px)");
+  const slot = $("#filterSlot");
+  const fields = $("#filters");
+  const floating = $("#floatingFilters");
+  const panel = $("#filterPanel");
+  const trigger = $("#btnFloatingFilters");
+  const close = $("#btnCloseFilters");
+  let frame = 0;
+  let isFloating = false;
+
+  function setOpen(open) {
+    panel.inert = !open;
+    floating.classList.toggle("is-open", open);
+    trigger.setAttribute("aria-expanded", String(open));
+  }
+
+  function update() {
+    frame = 0;
+    const box = slot.getBoundingClientRect();
+    const shouldFloat = mobile.matches && box.height > 0 && box.bottom <= 0;
+    if (shouldFloat === isFloating) return;
+    isFloating = shouldFloat;
+
+    if (isFloating) {
+      slot.style.height = `${box.height}px`;
+      slot.classList.remove("is-returning");
+      const hadFocus = fields.contains(document.activeElement);
+      panel.append(fields);
+      trigger.inert = false;
+      floating.classList.add("is-active");
+      if (hadFocus) trigger.focus({ preventScroll: true });
+    } else {
+      const focusWasFloating = floating.contains(document.activeElement);
+      setOpen(false);
+      if (focusWasFloating) slot.focus({ preventScroll: true });
+      trigger.inert = true;
+      floating.classList.remove("is-active");
+      slot.append(fields);
+      slot.style.height = "";
+      if (mobile.matches) slot.classList.add("is-returning");
+    }
+  }
+
+  function scheduleUpdate() {
+    if (!frame) frame = window.requestAnimationFrame(update);
+  }
+
+  function closePanel() {
+    setOpen(false);
+    trigger.focus({ preventScroll: true });
+  }
+
+  trigger.addEventListener("click", () => {
+    if (panel.inert) {
+      setOpen(true);
+      close.focus({ preventScroll: true });
+    } else {
+      closePanel();
+    }
+  });
+  close.addEventListener("click", closePanel);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !panel.inert) closePanel();
+  });
+  window.addEventListener("scroll", scheduleUpdate, { passive: true });
+  window.addEventListener("resize", scheduleUpdate);
+  mobile.addEventListener("change", scheduleUpdate);
+  const observer = new ResizeObserver(scheduleUpdate);
+  observer.observe(slot);
+  observer.observe(document.body);
+  scheduleUpdate();
+}
+
 function bindEvents() {
+  bindFloatingFilters();
   $("#btnTheme").addEventListener("click", toggleTheme);
   document.querySelectorAll(".tab").forEach((tab) => {
     tab.addEventListener("click", () => {
@@ -421,13 +502,13 @@ function bindEvents() {
     render();
   });
   $("#btnClearFilter").addEventListener("click", () => {
-    state.filters = { title: "", course: "", status: "", dateFrom: "", dateTo: "", sort: "endTime" };
+    state.filters = { title: "", course: "", status: "", dateFrom: "", dateTo: "", sort: DEFAULT_SORT };
     $("#filterTitle").value = "";
     $("#filterCourse").value = "";
     $("#filterStatus").value = "";
     $("#filterDateFrom").value = "";
     $("#filterDateTo").value = "";
-    $("#filterSort").value = "endTime";
+    $("#filterSort").value = DEFAULT_SORT;
     render();
   });
 }
@@ -435,7 +516,10 @@ function bindEvents() {
 function applyTheme(theme) {
   const value = theme === "dark" ? "dark" : "light";
   document.documentElement.dataset.theme = value;
-  $("#btnTheme").textContent = value === "dark" ? "☀" : "☾";
+  const themeButton = $("#btnTheme");
+  const label = value === "dark" ? "切换到浅色主题" : "切换到深色主题";
+  themeButton.title = label;
+  themeButton.setAttribute("aria-label", label);
 }
 
 function toggleTheme() {
@@ -456,6 +540,7 @@ async function init() {
   const preferredTheme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   applyTheme(savedTheme || preferredTheme);
   bindEvents();
+  $("#filterSort").value = state.filters.sort;
   renderStatusFilter();
   const refreshButton = $("#btnRefresh");
   refreshButton.disabled = true;
