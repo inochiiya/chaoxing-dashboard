@@ -3,8 +3,9 @@
 const state = {
   tab: "homework",
   courses: [],
-  homework: [],
-  exam: [],
+  homework: null,
+  exam: null,
+  listErrors: {},
   filters: {
     title: "",
     course: "",
@@ -131,15 +132,23 @@ async function api(path, options = {}) {
 
 async function loadCourses() {
   state.courses = await api(`${API_BASE}/courses`);
-  renderCourseFilter();
+  if (getCurrentList()?.length) render();
 }
 
-async function loadData() {
-  [state.homework, state.exam] = await Promise.all([
-    api(`${API_BASE}/homework`),
-    api(`${API_BASE}/exam`),
-  ]);
-  render();
+async function loadData(tab) {
+  try {
+    const items = await api(`${API_BASE}/${tab}`);
+    if (!Array.isArray(items)) throw new Error(items?.error || "服务返回的列表格式不正确");
+    state[tab] = items;
+    delete state.listErrors[tab];
+  } catch (error) {
+    state.listErrors[tab] = error.message;
+  }
+  if (state.tab === tab) {
+    render();
+  } else {
+    renderCourseFilter();
+  }
 }
 
 async function loadMeta() {
@@ -156,7 +165,7 @@ async function loadMeta() {
 
 function renderCourseFilter() {
   const names = new Set();
-  [...state.homework, ...state.exam].forEach((it) => names.add(it.courseName));
+  [...(state.homework ?? []), ...(state.exam ?? [])].forEach((it) => names.add(it.courseName));
   const sel = $("#filterCourse");
   const cur = sel.value;
   sel.innerHTML = '<option value="">全部课程</option>';
@@ -228,12 +237,22 @@ function applyFilters(list) {
 
 function render() {
   renderCourseFilter();
-  const list = applyFilters(getCurrentList());
   const container = $("#listContainer");
+  const items = getCurrentList();
+  const loadError = state.listErrors[state.tab];
+  if (loadError) {
+    container.innerHTML = `<div class="empty-state">列表加载失败：${escapeHtml(loadError)}。请重新加载页面。</div>`;
+    return;
+  }
+  if (items === null) {
+    container.innerHTML = '<div class="loading-tip">正在加载列表…</div>';
+    return;
+  }
+  const list = applyFilters(items);
 
   if (list.length === 0) {
     let message = "没有符合筛选条件的任务 🎉";
-    if (getCurrentList().length === 0) {
+    if (items.length === 0) {
       message = "暂无数据。点击右上角「刷新数据」抓取，或先完成配置。";
     } else if (state.filters.title.trim()) {
       message = "没有匹配的标题。试试其他关键词，或调整筛选条件。";
@@ -273,13 +292,16 @@ function render() {
 
 // ---------- 刷新 ----------
 
+let refreshToastTimer;
+
 async function doRefresh() {
   const btn = $("#btnRefresh");
   const container = $("#listContainer");
+  const toast = $("#refreshToast");
+  clearTimeout(refreshToastTimer);
+  toast.textContent = "";
   btn.disabled = true;
-  btn.textContent = "抓取中…";
-  container.innerHTML =
-    '<div class="loading-tip">正在抓取课程列表…请稍候（首次可能较慢）</div>';
+  btn.textContent = "正在从学习通抓取…";
 
   try {
     const res = await api(`${API_BASE}/refresh`, { method: "POST" });
@@ -293,9 +315,20 @@ async function doRefresh() {
       if (res.errors && res.errors.length) {
         alert("部分课程抓取失败：\n" + res.errors.join("\n"));
       }
-      await loadCourses();
-      await loadData();
-      await loadMeta();
+      const results = await Promise.allSettled([
+        loadData("homework"),
+        loadData("exam"),
+        loadCourses(),
+        loadMeta(),
+      ]);
+      if (results.some((result) => result.status === "rejected") || Object.keys(state.listErrors).length) {
+        $("#lastUpdate").textContent = "数据已抓取，部分页面信息加载失败";
+      } else if (!res.partial && !res.errors?.length) {
+        toast.textContent = "✓ 更新完成";
+        refreshToastTimer = setTimeout(() => {
+          toast.textContent = "";
+        }, 3000);
+      }
     }
   } catch (e) {
     container.innerHTML = `<div class="empty-state">❌ 请求失败：${escapeHtml(e.message)}</div>`;
@@ -424,10 +457,19 @@ async function init() {
   applyTheme(savedTheme || preferredTheme);
   bindEvents();
   renderStatusFilter();
-  await loadConfigStatus();
-  await loadCourses();
-  await loadData();
-  await loadMeta();
+  const refreshButton = $("#btnRefresh");
+  refreshButton.disabled = true;
+  const results = await Promise.allSettled([
+    loadData("homework"),
+    loadData("exam"),
+    loadCourses(),
+    loadConfigStatus(),
+    loadMeta(),
+  ]);
+  refreshButton.disabled = false;
+  if (results.some((result) => result.status === "rejected")) {
+    $("#lastUpdate").textContent = "部分页面信息加载失败";
+  }
 }
 
 init();

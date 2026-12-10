@@ -221,6 +221,25 @@ kbd { background: #f1f5f9; border: 1px solid var(--border); border-radius: 4px; 
 /* 加载提示 */
 .loading-tip { text-align: center; color: var(--primary); padding: 24px; font-size: 13px; }
 
+.refresh-toast {
+  position: fixed;
+  inset-inline-end: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 20;
+  pointer-events: none;
+}
+.refresh-toast:not(:empty) {
+  padding: 8px 14px;
+  border-radius: var(--radius);
+  background: var(--green-bg);
+  color: #166534;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .12);
+}
+[data-theme="dark"] .refresh-toast:not(:empty) {
+  background: #143322;
+  color: #bbf7d0;
+}
+
 .hidden { display: none !important; }
 
 @media (max-width: 720px) {
