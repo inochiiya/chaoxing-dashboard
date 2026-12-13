@@ -6,18 +6,6 @@ function dayStart(now, offset) {
   return date;
 }
 
-function isPending(status) {
-  return status === "待交" || status === "待考";
-}
-
-function matchesQuick(item, status, quick, now) {
-  if (!isPending(status)) return false;
-  if (quick === "pending") return true;
-  const end = parseTime(item.endTime);
-  if (quick === "undated") return !end;
-  return end && end > now && end < dayStart(now, quick === "today" ? 1 : 7);
-}
-
 function summarizeTasks(items, now) {
   const days = Array.from({ length: 7 }, (_, i) => ({
     date: dayStart(now, i), homework: 0, exam: 0,

@@ -191,6 +191,46 @@ function renderCourseFilter() {
   else if (state.homework && state.exam) state.filters.course = "";
 }
 
+function localDate(now, offset) {
+  const date = dayStart(now, offset);
+  const two = n => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+}
+
+function quickFields(quick, tab, now) {
+  const dated = quick === "today" || quick === "week";
+  return {
+    status: quick ? (tab === "homework" ? "待交" : "待考") : "",
+    dateFrom: dated ? localDate(now, 0) : "",
+    dateTo: dated ? localDate(now, quick === "week" ? 6 : 0) : "",
+  };
+}
+
+// null 表示自定义条件。无截止时间还需检查任务本身，不能由两个空日期推断。
+function inferQuick(filters, tab, now) {
+  for (const quick of ["", "pending", "today", "week"]) {
+    const fields = quickFields(quick, tab, now);
+    if (Object.keys(fields).every(key => filters[key] === fields[key])) return quick;
+  }
+  return null;
+}
+
+function filterControl(key) {
+  return $("#filter" + key[0].toUpperCase() + key.slice(1));
+}
+
+function syncQuickFilters(now) {
+  const f = state.filters;
+  if (f.quick !== null) Object.assign(f, quickFields(f.quick, state.tab, now));
+  for (const key of ["status", "dateFrom", "dateTo"]) {
+    const field = filterControl(key);
+    if (field.value !== f[key]) field.value = f[key];
+  }
+  document.querySelectorAll("[data-quick]").forEach(button => {
+    button.setAttribute("aria-pressed", String(f.quick === button.dataset.quick));
+  });
+}
+
 function renderStatusFilter() {
   const statuses = state.tab === "homework"
     ? [["待交", "待交"], ["已交", "已交"], ["已过期", "已过期"]]
@@ -198,7 +238,7 @@ function renderStatusFilter() {
   const select = $("#filterStatus");
   const allowed = new Set(statuses.map(([value]) => value));
   if (state.filters.status && !allowed.has(state.filters.status)) {
-    state.filters.status = "";
+    state.filters.status = state.tab === "homework" ? "待交" : "待考";
   }
   select.innerHTML = '<option value="">全部状态</option>';
   statuses.forEach(([value, label]) => {
@@ -221,14 +261,13 @@ function urgencyGroup(item, now) {
   return parseTime(item.endTime) ? 0 : 1;
 }
 
-function applyFilters(list, now) {
-  const f = state.filters;
+function applyFilters(list, now, f = state.filters) {
   const titleQuery = f.title.trim().toLowerCase();
   return list.filter((it) => {
     if (f.course && it.courseName !== f.course) return false;
     const status = effectiveStatus(it, now);
     if (f.status && status !== f.status) return false;
-    if (f.quick && !matchesQuick(it, status, f.quick, now)) return false;
+    if (f.quick === "undated" && parseTime(it.endTime)) return false;
     if (f.dateFrom) {
       const t = parseTime(it.endTime);
       if (!t || t < new Date(f.dateFrom + "T00:00:00")) return false;
@@ -257,9 +296,7 @@ function render() {
   const now = Date.now();
   const container = $("#listContainer");
   if (state.tab === "overview") return renderOverview(container, now);
-  document.querySelectorAll("[data-quick]").forEach(button => {
-    button.setAttribute("aria-pressed", String(state.filters.quick === button.dataset.quick));
-  });
+  syncQuickFilters(now);
   const items = getCurrentList();
   const loadError = state.listErrors[state.tab];
   if (loadError) {
@@ -488,7 +525,7 @@ function resetFilters(quick = "") {
   state.filters.quick = quick;
   for (const [key, value] of Object.entries(state.filters)) {
     if (key === "quick") continue;
-    const field = $("#filter" + key[0].toUpperCase() + key.slice(1));
+    const field = filterControl(key);
     field.value = value;
   }
 }
@@ -518,8 +555,6 @@ function bindEvents() {
     if (!button) return;
     const f = state.filters;
     f.quick = f.quick === button.dataset.quick ? "" : button.dataset.quick;
-    f.status = f.dateFrom = f.dateTo = "";
-    $("#filterStatus").value = $("#filterDateFrom").value = $("#filterDateTo").value = "";
     render();
   });
   $("#listContainer").addEventListener("click", handleOverviewClick);
@@ -537,21 +572,14 @@ function bindEvents() {
     state.filters.course = e.target.value;
     render();
   });
-  $("#filterStatus").addEventListener("change", (e) => {
-    state.filters.quick = "";
-    state.filters.status = e.target.value;
-    render();
-  });
-  $("#filterDateFrom").addEventListener("change", (e) => {
-    state.filters.quick = "";
-    state.filters.dateFrom = e.target.value;
-    render();
-  });
-  $("#filterDateTo").addEventListener("change", (e) => {
-    state.filters.quick = "";
-    state.filters.dateTo = e.target.value;
-    render();
-  });
+  for (const key of ["status", "dateFrom", "dateTo"]) {
+    const field = filterControl(key);
+    field.addEventListener("change", () => {
+      state.filters[key] = field.value;
+      state.filters.quick = inferQuick(state.filters, state.tab, Date.now());
+      render();
+    });
+  }
   $("#filterSort").addEventListener("change", (e) => {
     state.filters.sort = e.target.value;
     render();
