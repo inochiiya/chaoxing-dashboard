@@ -2,20 +2,20 @@
 
 const DEFAULT_SORT = "remaining";
 
+const defaultFilters = () => ({
+  title: "", course: "", status: "", dateFrom: "", dateTo: "", sort: DEFAULT_SORT, quick: "",
+});
+
 const state = {
-  tab: "homework",
+  tab: "overview",
   courses: [],
   homework: null,
   exam: null,
   listErrors: {},
-  filters: {
-    title: "",
-    course: "",
-    status: "",
-    dateFrom: "",
-    dateTo: "",
-    sort: DEFAULT_SORT,
-  },
+  filters: defaultFilters(),
+  scope: "",
+  meta: null,
+  pageError: "",
 };
 
 const API_BASE = "api";
@@ -28,7 +28,7 @@ function $(sel) {
 
 function parseTime(s) {
   if (!s) return null;
-  const d = new Date(s.replace(/-/g, "/"));
+  const d = new Date(s.replace(" ", "T"));
   return isNaN(d.getTime()) ? null : d;
 }
 
@@ -43,16 +43,16 @@ function effectiveStatus(item, now = Date.now()) {
   }
   if (item.status === "已过期" && !item.deadlineExpired && !item.endTime && !item.rawTime) {
     // Correct ambiguous records produced by the previous missing-time heuristic.
-    if (state.tab === "homework" && item.rawTime === "" && rawStatus.trim() === "未交") return "待交";
-    if (state.tab === "exam" && ["未交", "未提交", "待做"].includes(rawStatus.trim())) return "待考";
+    if (item.type === "homework" && item.rawTime === "" && rawStatus.trim() === "未交") return "待交";
+    if (item.type === "exam" && ["未交", "未提交", "待做"].includes(rawStatus.trim())) return "待考";
   }
   if (!["待交", "待考"].includes(item.status) || !item.endTime) return item.status;
   const end = parseTime(item.endTime);
-  return end && end.getTime() < now ? "已过期" : item.status;
+  return end && end.getTime() <= now ? "已过期" : item.status;
 }
 
-function formatRemaining(item) {
-  const status = effectiveStatus(item);
+function formatRemaining(item, now) {
+  const status = effectiveStatus(item, now);
   if (status === "已交") return { text: "已提交", cls: "" };
   if (!item.endTime) {
     return { text: status === "已过期" ? "已过期" : "无截止时间", cls: status === "已过期" ? "late" : "" };
@@ -60,13 +60,14 @@ function formatRemaining(item) {
   const endTime = item.endTime;
   const end = parseTime(endTime);
   if (!end) return { text: endTime, cls: "" };
-  const diff = end.getTime() - Date.now();
+  const diff = end.getTime() - now;
   const abs = Math.abs(diff);
+  if (abs < 60000) return diff > 0 ? { text: "不足 1 分钟", cls: "soon" } : { text: "刚刚过期", cls: "late" };
   const days = Math.floor(abs / 86400000);
   const hours = Math.floor((abs % 86400000) / 3600000);
   const minutes = Math.floor((abs % 3600000) / 60000);
 
-  if (diff < 0) {
+  if (diff <= 0) {
     // 已过期
     if (days > 0) return { text: `已过期 ${days} 天`, cls: "late" };
     if (hours > 0) return { text: `已过期 ${hours} 小时`, cls: "late" };
@@ -141,26 +142,35 @@ async function loadData(tab) {
   try {
     const items = await api(`${API_BASE}/${tab}`);
     if (!Array.isArray(items)) throw new Error(items?.error || "服务返回的列表格式不正确");
-    state[tab] = items;
+    state[tab] = items.map(item => ({ ...item, type: tab }));
     delete state.listErrors[tab];
   } catch (error) {
     state.listErrors[tab] = error.message;
   }
-  if (state.tab === tab) {
-    render();
-  } else {
-    renderCourseFilter();
-  }
+  renderCourseFilter();
+  if (state.tab === tab || state.tab === "overview") render();
 }
 
 async function loadMeta() {
-  const meta = await api(`${API_BASE}/meta`);
-  const ts = meta.homeworkUpdatedAt || meta.examUpdatedAt;
-  if (ts) {
-    const prefix = meta.partial ? "部分更新：" : "最后更新：";
-    $("#lastUpdate").textContent = prefix + ts.replace("T", " ").slice(0, 16);
-    $("#lastUpdate").title = meta.partial ? (meta.errors || []).join("\n") : "";
-  }
+  state.meta = await api(`${API_BASE}/meta`);
+  state.pageError = "";
+  updateAge();
+  if (state.tab === "overview") render();
+}
+
+function updateAge() {
+  const meta = state.meta;
+  const ts = meta?.homeworkUpdatedAt || meta?.examUpdatedAt;
+  const button = $("#lastUpdate");
+  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(ts)) / 60000));
+  const age = !Number.isFinite(minutes) ? "尚未抓取数据" : minutes < 1 ? "刚刚更新"
+    : minutes < 60 ? `${minutes} 分钟前更新`
+    : minutes < 1440 ? `${Math.floor(minutes / 60)} 小时前更新`
+    : `${Math.floor(minutes / 1440)} 天前更新`;
+  const warning = meta?.partial ? "部分课程未更新" : minutes >= 720 ? "数据可能已过时" : "";
+  button.textContent = state.pageError || [age, warning].filter(Boolean).join(" · ");
+  button.title = [state.pageError, ts?.replace("T", " ").slice(0, 19), ...(meta?.errors || [])]
+    .filter(Boolean).join("\n") || age;
 }
 
 // ---------- 渲染 ----------
@@ -169,7 +179,7 @@ function renderCourseFilter() {
   const names = new Set();
   [...(state.homework ?? []), ...(state.exam ?? [])].forEach((it) => names.add(it.courseName));
   const sel = $("#filterCourse");
-  const cur = sel.value;
+  const cur = state.filters.course;
   sel.innerHTML = '<option value="">全部课程</option>';
   [...names].sort().forEach((n) => {
     const opt = document.createElement("option");
@@ -177,7 +187,8 @@ function renderCourseFilter() {
     opt.textContent = n;
     sel.appendChild(opt);
   });
-  sel.value = cur;
+  if (cur && names.has(cur)) sel.value = cur;
+  else if (state.homework && state.exam) state.filters.course = "";
 }
 
 function renderStatusFilter() {
@@ -200,7 +211,7 @@ function renderStatusFilter() {
 }
 
 function getCurrentList() {
-  return state.tab === "homework" ? state.homework : state.exam;
+  return state[state.tab];
 }
 
 function urgencyGroup(item, now) {
@@ -210,13 +221,14 @@ function urgencyGroup(item, now) {
   return parseTime(item.endTime) ? 0 : 1;
 }
 
-function applyFilters(list) {
+function applyFilters(list, now) {
   const f = state.filters;
-  const now = Date.now();
   const titleQuery = f.title.trim().toLowerCase();
   return list.filter((it) => {
     if (f.course && it.courseName !== f.course) return false;
-    if (f.status && effectiveStatus(it) !== f.status) return false;
+    const status = effectiveStatus(it, now);
+    if (f.status && status !== f.status) return false;
+    if (f.quick && !matchesQuick(it, status, f.quick, now)) return false;
     if (f.dateFrom) {
       const t = parseTime(it.endTime);
       if (!t || t < new Date(f.dateFrom + "T00:00:00")) return false;
@@ -242,8 +254,12 @@ function applyFilters(list) {
 }
 
 function render() {
-  renderCourseFilter();
+  const now = Date.now();
   const container = $("#listContainer");
+  if (state.tab === "overview") return renderOverview(container, now);
+  document.querySelectorAll("[data-quick]").forEach(button => {
+    button.setAttribute("aria-pressed", String(state.filters.quick === button.dataset.quick));
+  });
   const items = getCurrentList();
   const loadError = state.listErrors[state.tab];
   if (loadError) {
@@ -254,7 +270,7 @@ function render() {
     container.innerHTML = '<div class="loading-tip">正在加载列表…</div>';
     return;
   }
-  const list = applyFilters(items);
+  const list = applyFilters(items, now);
 
   if (list.length === 0) {
     let message = "没有符合筛选条件的任务 🎉";
@@ -267,10 +283,11 @@ function render() {
     return;
   }
 
+  const focused = container.contains(document.activeElement) ? document.activeElement.href : null;
   container.innerHTML = list
     .map((it) => {
-      const rem = formatRemaining(it);
-      const status = effectiveStatus(it);
+      const rem = formatRemaining(it, now);
+      const status = effectiveStatus(it, now);
       const deadlineLabel = it.endTimeEstimated || (state.tab === "homework" && it.endTime)
         ? "预计截止"
         : "截止";
@@ -285,7 +302,7 @@ function render() {
             </div>
             <div class="item-course">📖 ${courseLink ? `<a href="${escapeHtml(courseLink)}" target="_blank" rel="noopener noreferrer" title="打开学习通课程">${courseName}</a>` : courseName}</div>
             <div class="item-time">
-              <span class="remaining ${rem.cls}">${rem.text}</span>
+              <span class="remaining ${rem.cls}">${escapeHtml(rem.text)}</span>
               <span class="deadline">${deadlineLabel}：${status === "已过期" && !it.endTime ? "时间未提供" : formatDeadline(it.endTime ? escapeHtml(it.endTime) : "")}</span>
             </div>
           </div>
@@ -294,6 +311,9 @@ function render() {
       `;
     })
     .join("");
+  if (focused) {
+    [...container.querySelectorAll("a")].find(a => a.href === focused)?.focus({ preventScroll: true });
+  }
 }
 
 // ---------- 刷新 ----------
@@ -302,7 +322,8 @@ let refreshToastTimer;
 
 async function doRefresh() {
   const btn = $("#btnRefresh");
-  const container = $("#listContainer");
+  const error = $("#refreshError");
+  error.hidden = true;
   const toast = $("#refreshToast");
   clearTimeout(refreshToastTimer);
   toast.classList.remove("is-visible");
@@ -313,7 +334,8 @@ async function doRefresh() {
   try {
     const res = await api(`${API_BASE}/refresh`, { method: "POST" });
     if (!res.ok) {
-      container.innerHTML = `<div class="empty-state">❌ ${escapeHtml(res.error)}</div>`;
+      error.hidden = false;
+      error.textContent = res.error || "刷新失败";
       // 若是登录态失效，弹出配置
       if (res.error && res.error.includes("登录态")) {
         openSetup();
@@ -329,7 +351,8 @@ async function doRefresh() {
         loadMeta(),
       ]);
       if (results.some((result) => result.status === "rejected") || Object.keys(state.listErrors).length) {
-        $("#lastUpdate").textContent = "数据已抓取，部分页面信息加载失败";
+        state.pageError = "数据已抓取，部分页面信息加载失败";
+        updateAge();
       } else if (!res.partial && !res.errors?.length) {
         toast.textContent = "✓ 更新完成";
         toast.classList.add("is-visible");
@@ -337,7 +360,8 @@ async function doRefresh() {
       }
     }
   } catch (e) {
-    container.innerHTML = `<div class="empty-state">❌ 请求失败：${escapeHtml(e.message)}</div>`;
+    error.hidden = false;
+    error.textContent = "请求失败：" + e.message;
   } finally {
     btn.disabled = false;
     btn.textContent = "刷新数据";
@@ -459,18 +483,46 @@ function bindFloatingFilters() {
   scheduleUpdate();
 }
 
+function resetFilters(quick = "") {
+  state.filters = defaultFilters();
+  state.filters.quick = quick;
+  for (const [key, value] of Object.entries(state.filters)) {
+    if (key === "quick") continue;
+    const field = $("#filter" + key[0].toUpperCase() + key.slice(1));
+    field.value = value;
+  }
+}
+
+function selectTab(tab) {
+  state.tab = tab;
+  state.scope = "";
+  document.querySelectorAll(".tab").forEach(button => {
+    const active = button.dataset.tab === tab;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+  $("#filterSlot").hidden = tab === "overview";
+  if (tab !== "overview") renderStatusFilter();
+  render();
+}
+
 function bindEvents() {
   bindFloatingFilters();
   $("#btnTheme").addEventListener("click", toggleTheme);
-  document.querySelectorAll(".tab").forEach((tab) => {
-    tab.addEventListener("click", () => {
-      state.tab = tab.dataset.tab;
-      document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
-      tab.classList.add("active");
-      renderStatusFilter();
-      render();
-    });
+  $("#lastUpdate").addEventListener("click", e => alert(e.currentTarget.title));
+  document.querySelectorAll(".tab").forEach(tab => {
+    tab.addEventListener("click", () => selectTab(tab.dataset.tab));
   });
+  $(".quick").addEventListener("click", e => {
+    const button = e.target.closest("[data-quick]");
+    if (!button) return;
+    const f = state.filters;
+    f.quick = f.quick === button.dataset.quick ? "" : button.dataset.quick;
+    f.status = f.dateFrom = f.dateTo = "";
+    $("#filterStatus").value = $("#filterDateFrom").value = $("#filterDateTo").value = "";
+    render();
+  });
+  $("#listContainer").addEventListener("click", handleOverviewClick);
 
   $("#btnRefresh").addEventListener("click", doRefresh);
   $("#btnGoSetup").addEventListener("click", openSetup);
@@ -486,14 +538,17 @@ function bindEvents() {
     render();
   });
   $("#filterStatus").addEventListener("change", (e) => {
+    state.filters.quick = "";
     state.filters.status = e.target.value;
     render();
   });
   $("#filterDateFrom").addEventListener("change", (e) => {
+    state.filters.quick = "";
     state.filters.dateFrom = e.target.value;
     render();
   });
   $("#filterDateTo").addEventListener("change", (e) => {
+    state.filters.quick = "";
     state.filters.dateTo = e.target.value;
     render();
   });
@@ -502,13 +557,7 @@ function bindEvents() {
     render();
   });
   $("#btnClearFilter").addEventListener("click", () => {
-    state.filters = { title: "", course: "", status: "", dateFrom: "", dateTo: "", sort: DEFAULT_SORT };
-    $("#filterTitle").value = "";
-    $("#filterCourse").value = "";
-    $("#filterStatus").value = "";
-    $("#filterDateFrom").value = "";
-    $("#filterDateTo").value = "";
-    $("#filterSort").value = DEFAULT_SORT;
+    resetFilters();
     render();
   });
 }
@@ -536,7 +585,13 @@ async function init() {
   applyTheme(savedTheme || preferredTheme);
   bindEvents();
   $("#filterSort").value = state.filters.sort;
-  renderStatusFilter();
+  function tick() {
+    if (document.hidden) return;
+    updateAge();
+    render();
+  }
+  setInterval(tick, 60000);
+  document.addEventListener("visibilitychange", tick);
   const refreshButton = $("#btnRefresh");
   refreshButton.disabled = true;
   const results = await Promise.allSettled([
@@ -548,8 +603,9 @@ async function init() {
   ]);
   refreshButton.disabled = false;
   if (results.some((result) => result.status === "rejected")) {
-    $("#lastUpdate").textContent = "部分页面信息加载失败";
+    state.pageError = "部分页面信息加载失败";
+    updateAge();
   }
 }
 
-init();
+if (typeof document !== "undefined") init();

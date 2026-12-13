@@ -12,7 +12,7 @@
     <div class="topbar-inner">
       <h1 class="brand">超星学习通<span>作业与考试看板</span></h1>
       <div class="topbar-meta">
-        <span id="lastUpdate" class="last-update">尚未抓取数据</span>
+        <button id="lastUpdate" class="last-update" title="查看更新时间和抓取详情">正在加载…</button>
         <a class="btn btn-ghost icon-btn" href="https://inochi.top/" title="返回主站" aria-label="返回主站">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7M5 9v11h14V9M10 20v-6h4v6"/></svg>
         </a>
@@ -40,12 +40,13 @@
   <main class="container">
     <!-- Tab 切换 -->
     <div class="tabs">
-      <button class="tab active" data-tab="homework">作业</button>
-      <button class="tab" data-tab="exam">考试</button>
+      <button class="tab active" data-tab="overview" aria-pressed="true">概览</button>
+      <button class="tab" data-tab="homework" aria-pressed="false">作业</button>
+      <button class="tab" data-tab="exam" aria-pressed="false">考试</button>
     </div>
 
     <!-- 筛选区 -->
-    <div id="filterSlot" class="filter-slot" tabindex="-1">
+    <div id="filterSlot" class="filter-slot" hidden tabindex="-1">
       <div id="filters" class="filters">
         <div class="filter-item">
           <label for="filterTitle">搜索标题</label>
@@ -77,6 +78,13 @@
             <option value="course">按课程</option>
           </select>
         </div>
+        <div class="quick" role="group" aria-label="快捷筛选">
+          <button data-quick="">全部</button>
+          <button data-quick="pending">未完成</button>
+          <button data-quick="today">今天截止</button>
+          <button data-quick="week">7 天内</button>
+          <button data-quick="undated">无截止时间</button>
+        </div>
         <div class="filter-item filter-spacer"></div>
         <div class="filter-item">
           <button id="btnClearFilter" class="btn btn-ghost">清空筛选</button>
@@ -84,6 +92,7 @@
       </div>
     </div>
 
+    <div id="refreshError" role="alert" hidden></div>
     <!-- 列表区 -->
     <div id="listContainer" class="list-container">
       <div class="empty-state">加载中…</div>
@@ -162,6 +171,7 @@
   <div class="refresh-toast-viewport">
     <div id="refreshToast" class="refresh-toast" role="status"></div>
   </div>
+  <script src="static/js/overview.js"></script>
   <script src="static/js/app.js"></script>
 </body>
 </html>
