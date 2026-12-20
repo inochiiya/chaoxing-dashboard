@@ -121,11 +121,50 @@ class ExamParserTests(unittest.TestCase):
     def test_missing_deadline_for_unsubmitted_exam(self):
         self.assertEqual(classify_exam("待做", None), "待考")
         self.assertEqual(classify_exam("缺考", None), "已过期")
-        self.assertEqual(classify_exam("未开始", None), "待考")
+        self.assertEqual(classify_exam("未开始", None), "未开始")
         self.assertEqual(classify_exam("待批阅", None), "已交")
 
     def test_pending_review_is_submitted(self):
         self.assertEqual(classify_exam("待批阅", None), "已交")
+
+    def test_unopened_exam_without_start_preserves_hint_and_exact_deadline(self):
+        html = """
+        <li><div onclick="goTest('1', 2, 0, '2026-12-01 23:59:59.0', 123, 0, 'abc', 0)">
+          <p class="overHidden2">开考时间 2026-11-30 09:00</p><p class="status">未开始</p>
+          <div class="span_tip" title="完成60%任务点可参加考试"></div>
+        </div></li>
+        """
+        item, = _extract_exams(html, COURSE, datetime(2026, 12, 1, 23, 59))
+        self.assertIsNone(item["startTime"])
+        self.assertEqual(item["status"], "未开始")
+        self.assertEqual(item["endTime"], "2026-12-01 23:59:59")
+        self.assertEqual(item["examHint"], "完成60%任务点可参加考试")
+
+    def test_exam_window_transitions_and_submitted_priority(self):
+        html = """
+        <li><p class="overHidden2">测验</p><p class="status">未开始</p>
+        <span>考试时间：2026年12月1日 09:00 至 2026年12月1日 10:00</span></li>
+        """
+        for hour, expected in [(8, "未开始"), (9, "待考"), (10, "已过期")]:
+            item, = _extract_exams(html, COURSE, datetime(2026, 12, 1, hour))
+            self.assertEqual(item["startTime"], "2026-12-01 09:00")
+            self.assertEqual(item["endTime"], "2026-12-01 10:00")
+            self.assertEqual(item["status"], expected)
+        item, = _extract_exams(html.replace("未开始", "已完成"), COURSE, datetime(2026, 12, 2))
+        self.assertEqual(item["status"], "已交")
+
+    def test_explicit_start_fields_and_invalid_dates(self):
+        for field, expected in [
+            ('data-start-time="2026-12-01T09:00"', "2026-12-01 09:00"),
+            ('title="开始时间：2026/12/01 09:00"', "2026-12-01 09:00"),
+            ('title="发布时间：2026-12-01 09:00"', None),
+            ('title="开始时间：2026-02-30 09:00"', None),
+            ('title="开考时间：2026-12-02 09:00"', None),
+        ]:
+            html = f'<li {field}><p class="overHidden2">测验</p><p>截止时间：2026-12-01 11:00</p></li>'
+            item, = _extract_exams(html, COURSE, datetime(2026, 11, 30))
+            self.assertEqual(item["startTime"], expected)
+            self.assertEqual(item["status"], "未开始" if expected else "待考")
 
     def test_parses_go_test_arguments_and_deduplicates(self):
         item = """

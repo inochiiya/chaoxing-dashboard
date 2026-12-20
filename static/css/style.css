@@ -166,7 +166,9 @@ body {
   font-weight: 500;
 }
 .badge-待交 { background: var(--blue-bg); color: var(--primary-hover); }
-.badge-待考 { background: var(--amber-bg); color: var(--amber); }
+.badge-待考 { background: var(--blue-bg); color: var(--primary-hover); }
+.badge-未开始 { background: color-mix(in srgb, var(--violet) 12%, var(--card)); color: var(--violet); }
+.remaining.upcoming { color: var(--violet); }
 .badge-已交 { background: var(--green-bg); color: var(--green); }
 .badge-已过期 { background: var(--red-bg); color: var(--red); }
 
@@ -417,6 +419,22 @@ kbd { background: #f1f5f9; border: 1px solid var(--border); border-radius: 4px; 
 }
 .homework { --accent: var(--primary-hover); }
 .exam { --accent: var(--violet); }
+.metric.exam { --accent: var(--primary-hover); }
+.exam-metric { position: relative; min-width: 0; }
+.exam-metric .metric { width: 100%; }
+.upcoming-link {
+  position: absolute;
+  right: 12px;
+  bottom: 16px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--violet);
+  background: color-mix(in srgb, var(--violet) 10%, transparent);
+  font-size: 13px;
+  padding: 8px;
+  cursor: pointer;
+}
+.upcoming-link:hover { text-decoration: underline; }
 .soon { --accent: var(--orange); }
 .late { --accent: var(--red); }
 .metric strong { display: block; color: var(--accent); font-size: 28px; margin-top: 6px; }
@@ -505,6 +523,7 @@ kbd { background: #f1f5f9; border: 1px solid var(--border); border-radius: 4px; 
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; }
   .metric { padding: 12px 14px; font-size: 13px; }
   .metric strong { font-size: 24px; margin-top: 3px; }
+  .upcoming-link { right: 6px; bottom: 10px; font-size: 12px; padding: 7px 5px; }
   .panel { padding: 14px; }
   .quick { order: 1; }
   .quick button { padding: 8px 10px; }

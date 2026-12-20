@@ -81,6 +81,7 @@
         <div class="quick" role="group" aria-label="快捷筛选">
           <button data-quick="">全部</button>
           <button data-quick="pending">未完成</button>
+          <button data-quick="upcoming" hidden>未开始</button>
           <button data-quick="today">今天截止</button>
           <button data-quick="week">7 天内</button>
           <button data-quick="undated">无截止时间</button>
@@ -115,7 +116,11 @@
       </details>
       <details>
         <summary>剩余时间为什么可能不准确？</summary>
-        <p>考试使用页面提供的截止时间；作业列表只提供相对剩余时间，因此界面会明确标记为「预计截止」。若老师临时调整时间，需要手动刷新数据。</p>
+        <p>考试按学习通公布的时间显示。作业使用相对剩余时间推算，标记为「预计截止」。若老师调整时间，请刷新数据。</p>
+      </details>
+      <details>
+        <summary>为什么有的考试显示「未开始」却没有倒计时？</summary>
+        <p>学习通有时只给出状态或参加条件。没有明确开考时间时，请刷新数据确认是否开放。有开考时间时，看板会自动更新倒计时和待考状态，实际参加资格以学习通为准。截止统计包含有截止时间的未开始考试。</p>
       </details>
       <details>
         <summary>会不会有账号风险？</summary>

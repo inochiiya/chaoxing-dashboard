@@ -46,14 +46,37 @@ function effectiveStatus(item, now = Date.now()) {
     if (item.type === "homework" && item.rawTime === "" && rawStatus.trim() === "未交") return "待交";
     if (item.type === "exam" && ["未交", "未提交", "待做"].includes(rawStatus.trim())) return "待考";
   }
-  if (!["待交", "待考"].includes(item.status) || !item.endTime) return item.status;
+  if (!["待交", "待考", "未开始"].includes(item.status)) return item.status;
   const end = parseTime(item.endTime);
-  return end && end.getTime() <= now ? "已过期" : item.status;
+  if (end && end <= now) return "已过期";
+  if (item.type === "exam") {
+    const start = parseTime(item.startTime);
+    if (start) return start > now ? "未开始" : "待考";
+    // 旧缓存中官网的「未开始」曾被归为「待考」。
+    if (/未开始|未开考|尚未开放/.test(rawStatus)) return "未开始";
+  }
+  return item.status;
+}
+
+function examOpening(item, status) {
+  if (item.type !== "exam") return "";
+  const start = item.startTime ? "开考 " + item.startTime : "";
+  const hint = ["未开始", "待考"].includes(status) ? item.examHint : "";
+  return [start, hint].filter(Boolean).join(" · ");
 }
 
 function formatRemaining(item, now) {
   const status = effectiveStatus(item, now);
   if (status === "已交") return { text: "已提交", cls: "" };
+  if (status === "未开始") {
+    const start = parseTime(item.startTime);
+    if (!start) return { text: "开考时间未公布", cls: "upcoming" };
+    const mins = Math.floor((start - now) / 60000);
+    const hours = Math.floor(mins / 60);
+    const duration = hours >= 24 ? `${Math.floor(hours / 24)} 天 ${hours % 24} 小时`
+      : hours ? `${hours} 小时 ${mins % 60} 分钟` : mins ? `${mins} 分钟` : "不足 1 分钟";
+    return { text: "距开考 " + duration, cls: "upcoming" };
+  }
   if (!item.endTime) {
     return { text: status === "已过期" ? "已过期" : "无截止时间", cls: status === "已过期" ? "late" : "" };
   }
@@ -197,10 +220,17 @@ function localDate(now, offset) {
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
 }
 
+const OPEN_OR_UPCOMING = "待考及未开始";
+
 function quickFields(quick, tab, now) {
   const dated = quick === "today" || quick === "week";
+  let status = "";
+  if (quick && tab === "homework") status = "待交";
+  if (quick && tab === "exam") {
+    status = quick === "upcoming" ? "未开始" : quick === "pending" ? "待考" : OPEN_OR_UPCOMING;
+  }
   return {
-    status: quick ? (tab === "homework" ? "待交" : "待考") : "",
+    status,
     dateFrom: dated ? localDate(now, 0) : "",
     dateTo: dated ? localDate(now, quick === "week" ? 6 : 0) : "",
   };
@@ -208,6 +238,7 @@ function quickFields(quick, tab, now) {
 
 // null 表示自定义条件。无截止时间还需检查任务本身，不能由两个空日期推断。
 function inferQuick(filters, tab, now) {
+  if (tab === "exam" && filters.status === "未开始" && !filters.dateFrom && !filters.dateTo) return "upcoming";
   for (const quick of ["", "pending", "today", "week"]) {
     const fields = quickFields(quick, tab, now);
     if (Object.keys(fields).every(key => filters[key] === fields[key])) return quick;
@@ -232,19 +263,23 @@ function syncQuickFilters(now) {
 }
 
 function renderStatusFilter() {
-  const statuses = state.tab === "homework"
-    ? [["待交", "待交"], ["已交", "已交"], ["已过期", "已过期"]]
-    : [["待考", "待考"], ["已交", "已交"], ["已过期", "已过期"]];
+  const exam = state.tab === "exam";
+  const statuses = exam ? ["待考", "未开始", OPEN_OR_UPCOMING, "已交", "已过期"] : ["待交", "已交", "已过期"];
+  $('[data-quick="upcoming"]').hidden = !exam;
+  $('[data-quick="pending"]').textContent = exam ? "待考" : "未完成";
   const select = $("#filterStatus");
-  const allowed = new Set(statuses.map(([value]) => value));
-  if (state.filters.status && !allowed.has(state.filters.status)) {
-    state.filters.status = state.tab === "homework" ? "待交" : "待考";
+  const f = state.filters;
+  if (!exam && (f.quick === "upcoming" || f.status === "未开始")) {
+    f.status = "";
+    f.quick = inferQuick(f, state.tab, Date.now());
+  } else if (f.status && !statuses.includes(f.status)) {
+    f.status = exam ? "待考" : "待交";
   }
   select.innerHTML = '<option value="">全部状态</option>';
-  statuses.forEach(([value, label]) => {
+  statuses.forEach(value => {
     const option = document.createElement("option");
     option.value = value;
-    option.textContent = label;
+    option.textContent = value;
     select.appendChild(option);
   });
   select.value = state.filters.status;
@@ -256,8 +291,9 @@ function getCurrentList() {
 
 function urgencyGroup(item, now) {
   const status = effectiveStatus(item, now);
-  if (status === "已交") return 3;
-  if (status === "已过期") return 2;
+  if (status === "已交") return 4;
+  if (status === "已过期") return 3;
+  if (status === "未开始") return 2;
   return parseTime(item.endTime) ? 0 : 1;
 }
 
@@ -266,7 +302,9 @@ function applyFilters(list, now, f = state.filters) {
   return list.filter((it) => {
     if (f.course && it.courseName !== f.course) return false;
     const status = effectiveStatus(it, now);
-    if (f.status && status !== f.status) return false;
+    if (f.status === OPEN_OR_UPCOMING) {
+      if (status !== "待考" && status !== "未开始") return false;
+    } else if (f.status && status !== f.status) return false;
     if (f.quick === "undated" && parseTime(it.endTime)) return false;
     if (f.dateFrom) {
       const t = parseTime(it.endTime);
@@ -280,8 +318,13 @@ function applyFilters(list, now, f = state.filters) {
   }).sort((a, b) => {
     if (f.sort === "course") return (a.courseName || "").localeCompare(b.courseName || "");
     if (f.sort === "remaining") {
-      const difference = urgencyGroup(a, now) - urgencyGroup(b, now);
+      const group = urgencyGroup(a, now);
+      const difference = group - urgencyGroup(b, now);
       if (difference) return difference;
+      if (group === 2) {
+        const opening = (parseTime(a.startTime) ?? Infinity) - (parseTime(b.startTime) ?? Infinity);
+        if (opening) return opening;
+      }
     }
     const ta = parseTime(a.endTime);
     const tb = parseTime(b.endTime);
@@ -325,6 +368,7 @@ function render() {
     .map((it) => {
       const rem = formatRemaining(it, now);
       const status = effectiveStatus(it, now);
+      const opening = examOpening(it, status);
       const deadlineLabel = it.endTimeEstimated || (state.tab === "homework" && it.endTime)
         ? "预计截止"
         : "截止";
@@ -340,6 +384,7 @@ function render() {
             <div class="item-course">📖 ${courseLink ? `<a href="${escapeHtml(courseLink)}" target="_blank" rel="noopener noreferrer" title="打开学习通课程">${courseName}</a>` : courseName}</div>
             <div class="item-time">
               <span class="remaining ${rem.cls}">${escapeHtml(rem.text)}</span>
+              ${opening ? `<span class="deadline">${escapeHtml(opening)}</span>` : ""}
               <span class="deadline">${deadlineLabel}：${status === "已过期" && !it.endTime ? "时间未提供" : formatDeadline(it.endTime ? escapeHtml(it.endTime) : "")}</span>
             </div>
           </div>

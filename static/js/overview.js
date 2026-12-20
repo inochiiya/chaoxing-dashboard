@@ -11,7 +11,7 @@ function summarizeTasks(items, now) {
     date: dayStart(now, i), homework: 0, exam: 0,
   }));
   const courses = new Map();
-  const counts = { homework: 0, exam: 0, soon: 0, late: 0 };
+  const counts = { homework: 0, exam: 0, upcoming: 0, soon: 0, late: 0 };
   const tasks = [];
   for (const item of items) {
     const status = effectiveStatus(item, now);
@@ -30,13 +30,14 @@ function summarizeTasks(items, now) {
     const soon = !late && end && end > now && end - now <= 86400000;
     const midnight = end && +dayStart(end, 0);
     const day = days.findIndex(d => +d.date === midnight);
-    const task = { item, end, day, late, soon, courseId: key };
+    const upcoming = status === "未开始";
+    const task = { item, status, end, day, late, soon, upcoming, courseId: key };
     tasks.push(task);
     if (late) {
       counts.late++;
       course.late++;
     } else {
-      counts[item.type]++;
+      counts[upcoming ? "upcoming" : item.type]++;
       if (soon) counts.soon++;
       if (day >= 0) days[day][item.type]++;
     }
@@ -53,14 +54,16 @@ const metrics = {
   homework: "待交作业", exam: "待考考试", soon: "24 小时内截止", late: "已过期",
 };
 
-function taskRow({ item, end }, now) {
+function taskRow({ item, end, status, upcoming }, now) {
   const remaining = formatRemaining(item, now);
   const estimate = item.type === "homework" || item.endTimeEstimated;
   const deadline = end ? ` · ${estimate ? "预计截止" : "截止"} ${item.endTime.slice(5, 16)}` : "";
+  const opening = examOpening(item, status);
   return `<div class="task-row">
-    <span class="kind ${item.type}">${item.type === "homework" ? "作业" : "考试"}</span>
+    <span class="kind ${item.type}">${item.type === "homework" ? "作业" : upcoming ? "未开始" : "考试"}</span>
     <div><a href="${escapeHtml(safeTaskUrl(item.url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title)}</a>
-      <small>${escapeHtml(item.courseName + deadline)}</small></div>
+      <small>${escapeHtml(item.courseName + deadline)}</small>
+      ${opening ? `<small>${escapeHtml(opening)}</small>` : ""}</div>
     <span class="remaining ${remaining.cls}">${escapeHtml(remaining.text)}</span>
   </div>`;
 }
@@ -78,16 +81,25 @@ function timeline(tasks, now) {
       ${rows(list) || '<p class="hint">没有符合条件的任务</p>'}`;
   }
   const groups = [[], [], [], [], []];
+  const upcoming = [];
   for (const task of tasks) {
     if (task.late) continue;
+    if (task.upcoming) {
+      upcoming.push(task);
+      continue;
+    }
     const index = !task.end ? 4 : task.day < 0 ? 3 : Math.min(task.day, 2);
     groups[index].push(task);
   }
   const labels = ["今天", "明天", "后天至第 7 天", "更晚截止", "无截止时间"];
   const sections = groups.map((group, i) => group.length
     ? disclosure("period-" + i, `${labels[i]} · ${group.length}`, rows(group), i < 3)
-    : "").join("");
-  return `<h2>近期任务</h2>${sections || '<p class="hint">暂无待交作业或待考考试</p>'}`;
+    : "");
+  if (upcoming.length) {
+    upcoming.sort((a, b) => (parseTime(a.item.startTime) ?? Infinity) - (parseTime(b.item.startTime) ?? Infinity));
+    sections.splice(2, 0, disclosure("upcoming", `即将开考 · ${upcoming.length}`, rows(upcoming), true));
+  }
+  return `<h2>近期任务</h2>${sections.join("") || '<p class="hint">暂无待交作业或待考考试</p>'}`;
 }
 
 function weekChart(days) {
@@ -105,7 +117,7 @@ function weekChart(days) {
         </svg>
         <small>${i ? label : "今天"}</small></div>`;
     }).join("")}</div>
-    <p class="hint">含今天，仅统计待完成任务。作业按预计截止时间计算。</p>`;
+    <p class="hint">含今天，按截止时间统计，包含未开始的考试。作业按预计截止时间计算。</p>`;
 }
 
 function courseProgress(progress, now) {
@@ -119,7 +131,10 @@ function courseProgress(progress, now) {
       finished.push(`<div class="finished">${label}</div>`);
       return;
     }
-    const note = `待完成 ${tasks.length - late} · 已过期 ${late}`;
+    const note = ["待交", "待考", "未开始", "已过期"].map(status => {
+      const count = tasks.filter(task => task.status === status).length;
+      return count ? `${status} ${count}` : "";
+    }).filter(Boolean).join(" · ");
     active.push(disclosure("course-" + id, label,
       `<p class="hint">${note}</p>` + tasks.map(task => taskRow(task, now)).join("")));
   });
@@ -143,9 +158,13 @@ function renderOverview(container, now) {
     return;
   }
   const { counts, tasks, days, progress } = summarizeTasks(items, now);
-  const cards = Object.entries(metrics).map(([key, label]) =>
-    `<button class="metric ${key}" data-scope="${key}" aria-pressed="${state.scope === key}">
-      ${label}<strong>${counts[key]}</strong></button>`).join("");
+  const cards = Object.entries(metrics).map(([key, label]) => {
+    const button = `<button class="metric ${key}" data-scope="${key}" aria-pressed="${state.scope === key}">
+      ${label}<strong>${counts[key]}</strong></button>`;
+    if (key !== "exam" || !counts.upcoming) return button;
+    return `<div class="exam-metric">${button}
+      <button class="upcoming-link" data-scope="upcoming">未开始 ${counts.upcoming}</button></div>`;
+  }).join("");
   const warning = state.meta?.partial
     ? '<div class="banner banner-warn">部分课程未能更新，统计可能包含旧数据。点击更新时间查看详情。</div>' : "";
   const html = `${warning}<div class="metrics">${cards}</div>
@@ -180,9 +199,9 @@ function handleOverviewClick(event) {
   const button = event.target.closest("[data-scope]");
   if (!button) return;
   const scope = button.dataset.scope;
-  if (scope === "homework" || scope === "exam") {
-    resetFilters("pending");
-    selectTab(scope);
+  if (scope === "homework" || scope === "exam" || scope === "upcoming") {
+    resetFilters(scope === "upcoming" ? "upcoming" : "pending");
+    selectTab(scope === "upcoming" ? "exam" : scope);
     document.querySelector(".tab.active").focus({ preventScroll: true });
   } else {
     const previous = state.scope;
