@@ -111,9 +111,10 @@ function weekChart(days) {
       const detail = `${label} 作业 ${homework} 项，考试 ${exam} 项`;
       return `<div title="${detail}" role="img" aria-label="${detail}">
         <b>${homework + exam}</b>
-        <svg width="22" height="${96 * (homework + exam) / peak}" aria-hidden="true">
-          <rect class="exam" width="22" height="${96 * exam / peak}"/>
-          <rect class="homework" width="22" y="${96 * exam / peak}" height="${96 * homework / peak}"/>
+        <svg width="22" height="${(homework + exam) / peak}em"
+             viewBox="0 0 22 ${homework + exam || 1}" preserveAspectRatio="none" aria-hidden="true">
+          <rect class="exam" width="22" height="${exam}"/>
+          <rect class="homework" width="22" y="${exam}" height="${homework}"/>
         </svg>
         <small>${i ? label : "今天"}</small></div>`;
     }).join("")}</div>
@@ -139,7 +140,31 @@ function courseProgress(progress, now) {
       `<p class="hint">${note}</p>` + tasks.map(task => taskRow(task, now)).join("")));
   });
   if (finished.length) active.push(disclosure("finished", "已全部完成 · " + finished.length, finished.join("")));
-  return `<h2>课程进度<small>已交 / 总数</small></h2>${active.join("")}`;
+  // 固定分栏位置，展开课程时另一栏不会重新排版。窄屏仍按原顺序阅读。
+  const middle = Math.ceil(active.length / 2);
+  const columns = [active.slice(0, middle), active.slice(middle)]
+    .filter(column => column.length)
+    .map(column => `<div class="course-column">${column.join("")}</div>`);
+  return `<h2>课程进度<small>已交 / 总数</small></h2>
+    <div class="course-columns">${columns.join("")}</div>`;
+}
+
+function fitOverview(grid) {
+  const timeline = grid.querySelector(".timeline");
+  const chart = grid.querySelector(".week-panel");
+  const rows = grid.querySelectorAll(".progress details").length;
+  // 只测量布局切换前后宽度不变的两块，避免展开课程导致布局反复切换。
+  // 两列能节省约一半的课程行高，每行约 64px。
+  const savedHeight = Math.floor(rows / 2) * 64;
+  const observer = new ResizeObserver(() => {
+    if (!grid.isConnected) {
+      observer.disconnect();
+      return;
+    }
+    grid.classList.toggle("wide-progress", timeline.offsetHeight <= chart.offsetHeight + savedHeight);
+  });
+  observer.observe(timeline);
+  observer.observe(chart);
 }
 
 function renderOverview(container, now) {
@@ -171,7 +196,7 @@ function renderOverview(container, now) {
     <div class="overview-grid">
       <section class="panel timeline">${timeline(tasks, now)}</section>
       <div class="insights">
-        <section class="panel">${weekChart(days)}</section>
+        <section class="panel week-panel">${weekChart(days)}</section>
         <section class="panel progress">${courseProgress(progress, now)}</section>
       </div>
     </div>`;
@@ -185,6 +210,7 @@ function renderOverview(container, now) {
   for (const d of container.querySelectorAll("details")) {
     if (expanded.has(d.id)) d.open = expanded.get(d.id);
   }
+  fitOverview(container.querySelector(".overview-grid"));
   if (restore) document.getElementById(restore)?.querySelector("summary").focus({ preventScroll: true });
   if (focusedLink) {
     const group = document.getElementById(linkGroup) || container;

@@ -451,7 +451,7 @@ kbd { background: #f1f5f9; border: 1px solid var(--border); border-radius: 4px; 
 .panel h2 button { color: var(--primary-hover); cursor: pointer; border: none; background: none; }
 .panel summary { cursor: pointer; font-size: 14px; font-weight: 600; padding: 12px 0; overflow-wrap: anywhere; }
 .panel summary::marker { color: var(--text-muted); }
-.panel details + details, .task-row { border-top: 1px solid var(--border); }
+.panel details + details, .course-column + .course-column, .task-row { border-top: 1px solid var(--border); }
 .task-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -477,7 +477,8 @@ kbd { background: #f1f5f9; border: 1px solid var(--border); border-radius: 4px; 
 }
 .week { display: grid; grid-template-columns: repeat(7, 1fr); margin: 16px 0; font-size: 12px; }
 .week > div { display: grid; justify-items: center; align-content: end; gap: 5px; }
-.week svg { border-radius: 4px 4px 0 0; background: var(--border); min-height: 2px; }
+/* 柱高按最高一天的比例使用 em，1em 对应完整柱高。 */
+.week svg { font-size: var(--bar-height, 96px); border-radius: 4px 4px 0 0; background: var(--border); min-height: 2px; }
 .week rect { fill: var(--accent); }
 .week small { border-top: 1px solid var(--border); width: 100%; padding-top: 6px; text-align: center; }
 .panel .hint { margin: 6px 0; }
@@ -516,6 +517,41 @@ kbd { background: #f1f5f9; border: 1px solid var(--border); border-radius: 4px; 
 .filter-item { max-width: 100%; }
 .filter-item select { max-width: 100%; }
 .item-main { overflow-wrap: anywhere; }
+@media (width > 820px) {
+  .wide-progress .insights { display: contents; }
+  .wide-progress .progress { grid-column: 1 / -1; }
+  .wide-progress .course-columns {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 36px;
+    align-items: start;
+  }
+  .wide-progress .course-column:only-child { grid-column: 1 / -1; }
+  .wide-progress .course-column + .course-column { border-top: 0; }
+  .wide-progress .progress .task-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .wide-progress .progress .remaining { grid-column: auto; }
+  .week-panel {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+  }
+  .week-panel h2 { margin: 0; }
+  .week-panel :is(.week, .hint) { grid-column: 1 / -1; }
+  /* 没有展开的任务时，保留每日数据并等比例缩短柱形。 */
+  .overview-grid:not(:has(.timeline details[open], .timeline > .task-row)) .week-panel {
+    --bar-height: 42px;
+    padding-block: 12px;
+  }
+  .overview-grid:not(:has(.timeline details[open], .timeline > .task-row)) .week {
+    margin: 6px 0 0;
+  }
+  .wide-progress .timeline:has(> .hint) {
+    align-self: stretch;
+    display: grid;
+    grid-template-rows: auto 1fr;
+    align-items: center;
+  }
+}
 @media (max-width: 820px) {
   .overview-grid { grid-template-columns: minmax(0, 1fr); }
 }
