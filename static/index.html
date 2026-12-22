@@ -20,6 +20,9 @@
           <svg class="theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13a9 9 0 1 1-10-10 7 7 0 0 0 10 10Z"/></svg>
           <svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg>
         </button>
+        <button id="btnSettings" class="btn btn-ghost icon-btn" title="学习通设置" aria-label="学习通设置" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></svg>
+        </button>
         <button id="btnRefresh" class="btn btn-primary">刷新数据</button>
       </div>
     </div>
@@ -112,7 +115,7 @@
       </details>
       <details>
         <summary>如何更新 Cookie？</summary>
-        <p>当提示「登录态已失效」时，请在浏览器重新登录学习通，然后重新复制 Cookie 并粘贴到「配置」中保存。</p>
+        <p>重新登录学习通后，点击顶部刷新按钮旁的「学习通设置」，按提示复制课程列表请求的 Cookie，验证并保存。</p>
       </details>
       <details>
         <summary>剩余时间为什么可能不准确？</summary>
@@ -130,25 +133,27 @@
   </main>
 
   <!-- 配置向导弹层 -->
-  <div id="setupModal" class="modal hidden">
+  <div id="setupModal" class="modal hidden" role="dialog" aria-labelledby="setupTitle">
     <div class="modal-box">
       <div class="modal-header">
-        <h2>🔧 配置向导</h2>
-        <button id="btnCloseModal" class="btn-close">×</button>
+        <h2 id="setupTitle">学习通设置</h2>
+        <button id="btnCloseModal" class="btn-close" aria-label="关闭设置">×</button>
       </div>
       <div class="modal-body">
         <!-- 步骤 1：Cookie -->
         <div class="setup-step">
-          <h3>步骤 1：配置登录态（Cookie）</h3>
+          <h3><label for="cookieInput">更新学习通 Cookie</label></h3>
+          <p id="loginNotice" role="alert" hidden></p>
           <ol class="guide">
             <li>在 Chrome 浏览器中打开并登录 <a href="https://i.chaoxing.com" target="_blank" rel="noopener">学习通网页版</a>。</li>
-            <li>登录后按 <kbd>F12</kbd> 打开开发者工具 → 切到 <b>Network</b> 标签 → 刷新页面 → 点击任意一个请求 → 在 <b>Request Headers</b> 中找到 <code>Cookie:</code> 字段，复制其完整值。</li>
+            <li>按 <kbd>F12</kbd> 打开开发者工具，切到 <b>Network</b>，打开或刷新「正在学」课程列表。筛选 <code>courselistdata</code>，确认课程已正常显示。</li>
+            <li>选择 <code>mooc1.chaoxing.com</code> 的该请求，从 <b>Request Headers</b> 中复制 <code>Cookie</code> 的完整值。请勿分享给他人。</li>
             <li>将复制的 Cookie 粘贴到下方输入框，点击「验证并保存」。</li>
           </ol>
-          <textarea id="cookieInput" class="input" rows="3" placeholder="粘贴完整的 Cookie 字符串…"></textarea>
+          <textarea id="cookieInput" class="input" rows="3" autocomplete="off" spellcheck="false" placeholder="粘贴完整的 Cookie 字符串…"></textarea>
           <div class="step-actions">
             <button id="btnSaveCookie" class="btn btn-primary">验证并保存</button>
-            <span id="cookieStatus" class="hint"></span>
+            <span id="cookieStatus" class="hint" role="status"></span>
           </div>
         </div>
 

@@ -7,6 +7,8 @@ from urllib.parse import urljoin
 from requests import RequestException
 from bs4 import BeautifulSoup
 
+from .auth import check_login_response
+
 STUCOURSEMIDDLE_URL = "https://mooc1.chaoxing.com/mooc-ans/visit/stucoursemiddle"
 ENC_PATTERN = re.compile(r"[a-f0-9]{32}", re.IGNORECASE)
 PAGER_PATTERN = re.compile(r"""\$\(\s*["']#page["']\s*\)\s*\.paging\s*\(\s*\{([^{}]*)""")
@@ -28,7 +30,7 @@ def iter_list_pages(session, url: str, params: dict):
         page_params = params if page == 1 else {**params, "pageNum": page}
         try:
             response = session.get(url, params=page_params, timeout=15)
-            response.raise_for_status()
+            check_login_response(response)
         except RequestException:
             raise ValueError(f"读取学习通列表第 {page} 页失败") from None
         pager = PAGER_PATTERN.search(response.text)
@@ -64,7 +66,7 @@ def fetch_course_encs(session, course: dict) -> dict[str, str]:
         allow_redirects=True,
         timeout=15,
     )
-    response.raise_for_status()
+    check_login_response(response)
     soup = parse_html(response.text)
 
     def read_value(element_id: str) -> str:

@@ -31,6 +31,10 @@ pip install -r requirements.txt
 
 在主站仓库初始化看板的 Basic Auth 后，通过主站入口登录，再按页面引导完成 Cookie 配置。直接访问 Flask 端口时，可查看缓存，更新 Cookie 和刷新数据须经登录的 Nginx 入口。作业和考试所需的 enc 参数会自动提取。
 
+刷新时若弹出「学习通设置」，请重新登录学习通，打开「正在学」课程列表，从浏览器 Network 中找到 `mooc1.chaoxing.com/visit/courselistdata` 请求。仅将请求头中的 Cookie 值粘贴到看板设置中。看板会验证个人主页和课程列表，能读取课程后才保存。验证失败时原配置和缓存会保留。保存后关闭设置，再点击「刷新数据」。
+
+主站的 `/apps/chaoxing/api/` 需沿用页面的访问控制并关闭 `proxy_intercept_errors`，以便前端区分学习通登录失效和网关故障。
+
 **方式二：手动配置文件**
 
 ```bash

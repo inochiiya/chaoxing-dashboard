@@ -42,6 +42,54 @@ class AppTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 409)
 
+    @patch("app.verify_login", return_value=True)
+    def test_course_login_failure_after_valid_homepage(self, _verify):
+        with (
+            patch("app.fetch_courses", side_effect=dashboard.LoginRequired),
+            patch("app.save_config") as save,
+            patch("app._save_cache") as cache,
+        ):
+            status = self.client.get("/api/auth/status")
+            self.assertFalse(status.get_json()["loginValid"])
+            for path, code in [("/api/refresh", 401), ("/api/config/cookie", 400)]:
+                response = self.client.post(path, json={"cookie": "uid=invalid"}, headers=self.proxy_headers)
+                self.assertEqual(response.status_code, code)
+                self.assertEqual(response.get_json()["code"], "LOGIN_REQUIRED")
+            save.assert_not_called()
+            cache.assert_not_called()
+            self.assertFalse(dashboard._REFRESH_LOCK.locked())
+
+    @patch("app.verify_login", return_value=True)
+    def test_course_data_failures_do_not_replace_cookie_or_cache(self, _verify):
+        with (
+            patch("app.fetch_courses") as fetch,
+            patch("app.save_config") as save,
+            patch("app._save_cache") as cache,
+        ):
+            for result, code in [([], "COURSE_EMPTY"), (TimeoutError("private"), "COURSE_UNAVAILABLE")]:
+                fetch.side_effect = [result, result]
+                for path in ["/api/config/cookie", "/api/refresh"]:
+                    response = self.client.post(path, json={"cookie": "uid=invalid"}, headers=self.proxy_headers)
+                    self.assertEqual(response.status_code, 502)
+                    self.assertEqual(response.get_json()["code"], code)
+                    self.assertNotIn("private", response.get_json()["error"])
+            save.assert_not_called()
+            cache.assert_not_called()
+
+    @patch("app.verify_login", return_value=True)
+    def test_login_expires_during_refresh(self, _verify):
+        with (
+            patch("app.fetch_courses", return_value=[{"courseId": "1", "classId": "2"}]) as fetch,
+            patch("app.fetch_course_encs", return_value={"exam": "abc", "work": ""}),
+            patch("app.fetch_exam", side_effect=dashboard.LoginRequired),
+            patch("app._save_cache") as save,
+        ):
+            response = self.client.post("/api/refresh", headers=self.proxy_headers)
+            self.assertEqual(response.status_code, 401)
+            self.assertEqual(response.get_json()["code"], "LOGIN_REQUIRED")
+            fetch.assert_called_once()
+            save.assert_not_called()
+
     def test_cross_site_post_is_rejected(self):
         response = self.client.post(
             "/api/refresh",

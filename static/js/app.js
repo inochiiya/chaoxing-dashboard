@@ -151,7 +151,14 @@ async function api(path, options = {}) {
   });
   const contentType = resp.headers.get("content-type") || "";
   if (!contentType.includes("application/json")) {
-    throw new Error(`服务返回了非 JSON 响应（HTTP ${resp.status}）`);
+    const reason = {
+      401: "主站需要重新登录，请刷新页面后登录",
+      403: "当前入口没有访问权限，请通过主站登录",
+      502: "网关未收到看板服务的有效响应，请检查服务是否运行或稍后重试",
+      503: "看板服务暂时不可用，请稍后重试",
+      504: "网关等待超时，请稍后查看更新时间",
+    }[resp.status] || "服务响应异常，请刷新页面后重试";
+    throw new Error(`${reason}（HTTP ${resp.status}）`);
   }
   return resp.json();
 }
@@ -418,10 +425,7 @@ async function doRefresh() {
     if (!res.ok) {
       error.hidden = false;
       error.textContent = res.error || "刷新失败";
-      // 若是登录态失效，弹出配置
-      if (res.error && res.error.includes("登录态")) {
-        openSetup();
-      }
+      if (res.code === "LOGIN_REQUIRED" || res.loginValid === false) openSetup(error.textContent);
     } else {
       if (res.errors && res.errors.length) {
         alert("部分课程抓取失败：\n" + res.errors.join("\n"));
@@ -452,21 +456,26 @@ async function doRefresh() {
 
 // ---------- 配置向导 ----------
 
-function openSetup() {
+let setupTrigger;
+
+function openSetup(message = "") {
+  setupTrigger = document.activeElement;
+  $("#loginNotice").hidden = !message;
+  $("#loginNotice").textContent = message;
   $("#setupModal").classList.remove("hidden");
-  loadConfigStatus();
+  $("#btnCloseModal").focus();
 }
 
 function closeSetup() {
+  $("#cookieInput").value = "";
   $("#setupModal").classList.add("hidden");
+  setupTrigger?.focus();
 }
 
 async function loadConfigStatus() {
   const cfg = await api(`${API_BASE}/config`);
   $("#onboardBanner").classList.toggle("hidden", cfg.hasCookie);
-  $("#cookieStatus").textContent = cfg.hasCookie
-    ? "✅ 已配置 Cookie"
-    : "⚠️ 尚未配置 Cookie";
+  $("#cookieStatus").textContent = cfg.hasCookie ? "已保存 Cookie" : "尚未配置 Cookie";
 }
 
 async function saveCookie() {
@@ -475,17 +484,30 @@ async function saveCookie() {
     $("#cookieStatus").textContent = "⚠️ 请先粘贴 Cookie";
     return;
   }
-  const res = await api(`${API_BASE}/config/cookie`, {
-    method: "POST",
-    body: JSON.stringify({ cookie }),
-  });
-  if (res.ok) {
-    $("#cookieStatus").textContent = res.loginValid
-      ? "✅ 保存成功，登录态有效"
-      : "⚠️ 已保存，但登录态验证未通过，请检查 Cookie 是否完整";
-    loadConfigStatus();
-  } else {
-    $("#cookieStatus").textContent = "❌ " + (res.error || "保存失败");
+  const button = $("#btnSaveCookie");
+  const status = $("#cookieStatus");
+  button.disabled = true;
+  $("#cookieInput").disabled = true;
+  status.textContent = "正在验证课程访问权限…";
+  try {
+    const res = await api(`${API_BASE}/config/cookie`, {
+      method: "POST",
+      body: JSON.stringify({ cookie }),
+    });
+    if (!res.ok) {
+      status.textContent = res.error || "保存失败，请重试";
+      return;
+    }
+    $("#cookieInput").value = "";
+    $("#onboardBanner").classList.add("hidden");
+    $("#refreshError").hidden = true;
+    $("#loginNotice").hidden = true;
+    status.textContent = "已验证并保存。关闭设置后请刷新数据。";
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+    $("#cookieInput").disabled = false;
   }
 }
 
@@ -605,7 +627,11 @@ function bindEvents() {
   $("#listContainer").addEventListener("click", handleOverviewClick);
 
   $("#btnRefresh").addEventListener("click", doRefresh);
-  $("#btnGoSetup").addEventListener("click", openSetup);
+  $("#btnGoSetup").addEventListener("click", () => openSetup());
+  $("#btnSettings").addEventListener("click", () => openSetup());
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !$("#setupModal").classList.contains("hidden")) closeSetup();
+  });
   $("#btnCloseModal").addEventListener("click", closeSetup);
   $("#btnSaveCookie").addEventListener("click", saveCookie);
 

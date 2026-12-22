@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 from pathlib import Path
+from urllib.parse import urlparse
 
 import requests
 
@@ -92,8 +93,21 @@ def build_session(cookie: str = "") -> requests.Session:
     return session
 
 
+class LoginRequired(Exception):
+    """Chaoxing returned its login page instead of protected content."""
+
+
+def check_login_response(response: requests.Response) -> None:
+    url = urlparse(response.url)
+    host = url.hostname or ""
+    if (response.status_code == 401 or host.startswith("passport")
+            or "login" in url.path.lower()):
+        raise LoginRequired
+    response.raise_for_status()
+
+
 def verify_login(session: requests.Session | None = None) -> bool:
-    """验证登录态是否有效。"""
+    """Check the personal homepage. Course access must be checked separately."""
     owns_session = session is None
     session = session or build_session()
     try:
@@ -102,10 +116,9 @@ def verify_login(session: requests.Session | None = None) -> bool:
             allow_redirects=True,
             timeout=10,
         )
-        if "passport" in resp.url or "login" in resp.url.lower():
-            return False
+        check_login_response(resp)
         return resp.status_code == 200
-    except requests.RequestException:
+    except LoginRequired:
         return False
     finally:
         if owns_session:

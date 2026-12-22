@@ -13,7 +13,7 @@
 
 from urllib.parse import parse_qs, urlparse
 
-from .auth import build_session
+from .auth import LoginRequired, build_session, check_login_response
 from .common import node_text, parse_html
 
 COURSELIST_URL = "https://mooc1.chaoxing.com/visit/courselistdata"
@@ -70,8 +70,11 @@ def fetch_courses(cookie: str = "", session=None) -> list[dict]:
     }
     try:
         resp = session.post(COURSELIST_URL, data=form_data, timeout=15)
-        resp.raise_for_status()
-        return _extract_courses(resp.text)
+        check_login_response(resp)
+        courses = _extract_courses(resp.text)
+        if not courses and parse_html(resp.text).select_one('form input[type="password"]'):
+            raise LoginRequired
+        return courses
     finally:
         if owns_session:
             session.close()

@@ -15,7 +15,7 @@ from pathlib import Path
 
 from flask import Flask, jsonify, request, send_from_directory
 
-from crawler.auth import build_session, load_config, save_config, verify_login
+from crawler.auth import LoginRequired, build_session, load_config, save_config, verify_login
 from crawler.common import fetch_course_encs
 from crawler.courses import fetch_courses
 from crawler.exam import fetch_exam
@@ -225,6 +225,32 @@ def api_get_config():
     return jsonify({"hasCookie": bool(config.get("cookie", "").strip())})
 
 
+@app.errorhandler(LoginRequired)
+def login_required(_error):
+    saving = request.endpoint == "api_set_cookie"
+    message = ("未保存 Cookie，请从已登录的学习通课程列表重新复制完整 Cookie。"
+               if saving else "学习通登录态已失效或不完整，请重新登录学习通并更新 Cookie。")
+    return jsonify(ok=False, code="LOGIN_REQUIRED", loginValid=False, error=message), 400 if saving else 401
+
+
+def _course_access(session):
+    """Validate course access once and reuse the result during refresh."""
+    try:
+        if not verify_login(session):
+            raise LoginRequired
+        courses = fetch_courses(session=session)
+    except LoginRequired:
+        raise
+    except Exception as exc:
+        app.logger.warning("Course list unavailable (%s)", type(exc).__name__)
+        return None, (jsonify(ok=False, code="COURSE_UNAVAILABLE",
+                              error="无法读取学习通课程列表，请检查网络或稍后重试。"), 502)
+    if not courses:
+        return None, (jsonify(ok=False, code="COURSE_EMPTY",
+                              error="未读取到正在学的课程，请检查学习通课程列表。"), 502)
+    return courses, None
+
+
 @app.route("/api/config/cookie", methods=["POST"])
 def api_set_cookie():
     data = request.get_json(silent=True) or {}
@@ -235,18 +261,10 @@ def api_set_cookie():
     if len(cookie) > 64 * 1024:
         return jsonify({"ok": False, "error": "Cookie 内容过长"}), 400
 
-    session = build_session(cookie)
-    try:
-        if not verify_login(session):
-            return jsonify(
-                {
-                    "ok": False,
-                    "loginValid": False,
-                    "error": "登录态验证未通过，未保存 Cookie",
-                }
-            ), 400
-    finally:
-        session.close()
+    with build_session(cookie) as session:
+        _, failure = _course_access(session)
+        if failure:
+            return failure
 
     config = load_config()
     config["cookie"] = cookie
@@ -256,12 +274,12 @@ def api_set_cookie():
 
 @app.route("/api/auth/status", methods=["GET"])
 def api_auth_status():
-    session = build_session()
-    try:
-        valid = verify_login(session)
-    finally:
-        session.close()
-    return jsonify({"loginValid": valid})
+    with build_session() as session:
+        try:
+            _, failure = _course_access(session)
+        except LoginRequired:
+            return jsonify(loginValid=False, code="LOGIN_REQUIRED")
+    return failure or jsonify(loginValid=True)
 
 
 @app.route("/api/courses", methods=["GET"])
@@ -287,16 +305,9 @@ def api_refresh():
 
     session = build_session()
     try:
-        if not verify_login(session):
-            return jsonify({"ok": False, "error": "登录态已失效，请重新配置 Cookie"}), 401
-
-        try:
-            courses = fetch_courses(session=session)
-        except Exception as error:  # noqa: BLE001
-            return jsonify({"ok": False, "error": f"抓取课程列表失败：{error}"}), 502
-
-        if not courses:
-            return jsonify({"ok": False, "error": "未获取到任何课程，请检查登录态"}), 502
+        courses, failure = _course_access(session)
+        if failure:
+            return failure
 
         active_keys = {_course_key(course) for course in courses}
         old_homework = _load_cache("homework").get("items", [])
@@ -308,6 +319,8 @@ def api_refresh():
         for course in courses:
             try:
                 encs = fetch_course_encs(session, course)
+            except LoginRequired:
+                raise
             except Exception as error:  # noqa: BLE001
                 errors.append(f"课程[{course.get('name')}]上下文: {error}")
                 time.sleep(0.3)
@@ -319,6 +332,8 @@ def api_refresh():
                 try:
                     items = fetch_homework(course, session=session, work_enc=encs["work"])
                     homework_items = _merge_course_items(homework_items, course, items)
+                except LoginRequired:
+                    raise
                 except Exception as error:  # noqa: BLE001
                     errors.append(f"作业[{course.get('name')}]: {error}")
 
@@ -328,6 +343,8 @@ def api_refresh():
                 try:
                     items = fetch_exam(course, session=session, exam_enc=encs["exam"])
                     exam_items = _merge_course_items(exam_items, course, items)
+                except LoginRequired:
+                    raise
                 except Exception as error:  # noqa: BLE001
                     errors.append(f"考试[{course.get('name')}]: {error}")
 

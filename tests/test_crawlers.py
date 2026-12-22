@@ -4,8 +4,8 @@ from unittest.mock import Mock, patch
 
 import requests
 
-from crawler.auth import build_session
-from crawler.courses import _extract_courses
+from crawler.auth import LoginRequired, build_session
+from crawler.courses import _extract_courses, fetch_courses
 from crawler.exam import _classify_status as classify_exam
 from crawler.exam import _extract_exams, fetch_exam
 from crawler.homework import _extract_works, fetch_homework
@@ -30,6 +30,22 @@ class AuthTests(unittest.TestCase):
 
 
 class CourseParserTests(unittest.TestCase):
+    def test_course_list_detects_login_even_after_successful_redirect(self):
+        for url, html in [
+            ("https://passport2.chaoxing.com/", "<html>登录</html>"),
+            ("https://mooc1.chaoxing.com/visit/courselistdata", '<form><input type="password"></form>'),
+        ]:
+            session = Mock()
+            session.post.return_value = Mock(url=url, status_code=200, text=html)
+            with self.assertRaises(LoginRequired):
+                fetch_courses(session=session)
+
+    def test_login_redirect_is_not_an_empty_task_list(self):
+        session = Mock()
+        session.get.return_value = Mock(url="https://passport2.chaoxing.com/login", status_code=200)
+        with self.assertRaises(LoginRequired):
+            fetch_exam(COURSE, session=session, exam_enc="test")
+
     def test_parses_course_without_relying_on_attribute_order(self):
         html = """
         <li clazzId="200" class="clearfix course" personId="300" courseId="100">
@@ -193,7 +209,7 @@ class PaginationTests(unittest.TestCase):
           }});
         </script>
         """
-        return Mock(text=html)
+        return Mock(text=html, url="https://mooc1.chaoxing.com/list", status_code=200)
 
     @patch("crawler.common.sleep")
     def test_fetches_all_pages_and_deduplicates_rows(self, _sleep):
