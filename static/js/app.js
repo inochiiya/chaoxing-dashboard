@@ -410,93 +410,6 @@ function render() {
   }
 }
 
-// ---------- 配置向导 ----------
-
-let setupTrigger;
-
-function openSetup(message = "") {
-  setupTrigger = document.activeElement;
-  $("#loginNotice").hidden = !message;
-  $("#loginNotice").textContent = message;
-  $("#setupModal").classList.remove("hidden");
-  $("#btnCloseModal").focus();
-}
-
-function closeSetup() {
-  $("#cookieInput").value = "";
-  $("#setupModal").classList.add("hidden");
-  setupTrigger?.focus();
-}
-
-async function loadConfigStatus() {
-  const cfg = await api(`${API_BASE}/config`);
-  $("#localVersion").textContent = "当前版本 v" + cfg.version;
-  $("#repoLink").href = cfg.repository;
-  $("#homeLink").href = cfg.homeUrl || "./";
-  $("#onboardBanner").classList.toggle("hidden", cfg.hasCookie);
-  $("#cookieStatus").textContent = cfg.hasCookie ? "已保存 Cookie" : "尚未配置 Cookie";
-}
-
-async function checkUpdates() {
-  const button = $("#checkUpdates");
-  const status = $("#updateStatus");
-  button.disabled = true;
-  $("#releaseInfo").hidden = true;
-  status.className = "hint";
-  status.textContent = "正在检查更新…";
-  try {
-    const release = await api(API_BASE + "/updates/check", {method: "POST"});
-    if (release.error) throw new Error(release.error);
-    status.className = "sync-ok";
-    status.textContent = release.newer
-      ? "发现新版本 v" + release.version + (release.published ? " · 发布于 " + release.published : "")
-      : "已是最新版本";
-    if (release.newer) {
-      $("#releaseNotes").textContent = release.notes || "此版本没有附带更新说明。";
-      $("#downloadRelease").href = release.url;
-      $("#releaseInfo").hidden = false;
-    }
-  } catch (error) {
-    status.className = "sync-failed";
-    status.textContent = error.message || "检查失败，请稍后重试。";
-  } finally {
-    button.disabled = false;
-  }
-}
-
-async function saveCookie() {
-  const cookie = $("#cookieInput").value.trim();
-  if (!cookie) {
-    $("#cookieStatus").textContent = "⚠️ 请先粘贴 Cookie";
-    return;
-  }
-  const button = $("#btnSaveCookie");
-  const status = $("#cookieStatus");
-  button.disabled = true;
-  $("#cookieInput").disabled = true;
-  status.textContent = "正在验证课程访问权限…";
-  try {
-    const res = await api(`${API_BASE}/config/cookie`, {
-      method: "POST",
-      body: JSON.stringify({ cookie }),
-    });
-    if (!res.ok) {
-      status.textContent = res.error || "保存失败，请重试";
-      return;
-    }
-    $("#cookieInput").value = "";
-    $("#onboardBanner").classList.add("hidden");
-    $("#refreshError").hidden = true;
-    $("#loginNotice").hidden = true;
-    status.textContent = "已验证并保存。关闭设置后请刷新数据。";
-  } catch (error) {
-    status.textContent = error.message;
-  } finally {
-    button.disabled = false;
-    $("#cookieInput").disabled = false;
-  }
-}
-
 // ---------- 事件绑定 ----------
 
 function bindFloatingFilters() {
@@ -562,7 +475,7 @@ function bindFloatingFilters() {
   });
   close.addEventListener("click", closePanel);
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !panel.inert) closePanel();
+    if (event.key === "Escape" && !panel.inert && !$("#setupModal").open) closePanel();
   });
   window.addEventListener("scroll", scheduleUpdate, { passive: true });
   window.addEventListener("resize", scheduleUpdate);
@@ -616,16 +529,7 @@ function bindEvents() {
     render();
   });
   $("#listContainer").addEventListener("click", handleOverviewClick);
-
-
-  $("#btnGoSetup").addEventListener("click", () => openSetup());
-  $("#checkUpdates").addEventListener("click", checkUpdates);
-  $("#btnSettings").addEventListener("click", () => openSetup());
-  document.addEventListener("keydown", event => {
-    if (event.key === "Escape" && !$("#setupModal").classList.contains("hidden")) closeSetup();
-  });
-  $("#btnCloseModal").addEventListener("click", closeSetup);
-  $("#btnSaveCookie").addEventListener("click", saveCookie);
+  bindSettings();
 
   $("#filterTitle").addEventListener("input", (e) => {
     state.filters.title = e.target.value;
