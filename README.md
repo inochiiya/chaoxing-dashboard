@@ -1,8 +1,55 @@
-# 超星学习通 作业/考试看板
+# Chaoxing Dashboard · 学习通任务看板
 
-自动抓取超星学习通「正在学」课程中发布的作业与考试，并在本地 Web 页面中集中展示、筛选、直达。
+在自己的电脑上查看超星学习通「正在学」课程的作业和考试。看板只读取当前账号有权查看的信息，点击任务可前往学习通原页面。请遵守平台及学校的使用规定，避免频繁刷新。本项目与超星官方无隶属关系。
 
-> ⚠️ 本项目仅供个人**查看**作业/考试信息使用，只读抓取、不自动答题、不自动提交。请遵守超星学习通服务协议，低频使用，避免账号风险。
+## 快速开始
+
+需要 Python 3.10 或更高版本。个人使用无需安装 Nginx、配置域名或注册 GitHub 账号。
+
+1. 下载项目 ZIP 并解压到有写入权限的目录，或使用 Git 克隆仓库。
+2. Windows 用户双击 `start.bat`。脚本优先使用项目的 `.venv`，否则使用系统 Python，缺少依赖时会尝试用 pip 安装。
+3. 浏览器默认打开 <http://127.0.0.1:18100/>。在设置中按提示粘贴自己的学习通 Cookie，点击「验证并保存」，再点击「刷新数据」。
+4. 使用时保持服务运行。按 Ctrl+C 停止服务。
+
+其他系统或希望使用隔离环境的用户可以在项目目录执行以下命令。Windows 请将激活命令换成 `.venv\Scripts\activate.bat`（cmd）。
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python app.py
+```
+
+**请保护登录凭据。** 在已登录学习通的浏览器中打开开发者工具的 Network 面板，进入「正在学」，找到 `mooc1.chaoxing.com/visit/courselistdata` 请求。只复制其请求头中 Cookie 的值。Cookie 会保存在本机的 `config/account.json` 中，请勿发给他人或粘贴到不可信的网站。登录过期时重新操作，验证失败会保留原配置和缓存。
+
+## 自定义运行方式
+
+默认无需配置。要改端口或返回地址，将 [配置示例](config/settings.example.json) 复制为 `config/settings.json`，修改后重启。可以只填写需要修改的字段。
+
+```json
+{
+  "port": 18100,
+  "home_url": "",
+  "open_browser": true
+}
+```
+
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `mode` | `standalone` | 本机独立运行。接入认证网关时使用 `proxy` |
+| `port` | `18100` | 仅监听 127.0.0.1。端口占用时退出，不会随机切换 |
+| `home_url` | 空 | 返回看板概览。也可填完整的 HTTP 或 HTTPS 网址 |
+| `open_browser` | `true` | 是否自动打开浏览器。Windows 也可使用 `start.bat --no-browser` |
+| `browser_url` | 空 | 启动时打开的完整网址，默认按本机端口生成 |
+| `proxy_header` | `X-Chaoxing-Proxy-Token` | 反向代理注入凭据的请求头名称 |
+
+环境变量优先于配置文件，命名为 `CHAOXING_` 加大写字段名，例如 `CHAOXING_PORT` 和 `CHAOXING_OPEN_BROWSER=0`。不要将本机端口直接暴露到网络。需要通过域名或子路径访问时，请先阅读[代理部署指南](docs/deployment.md)。
+
+## 检查更新
+
+打开设置中的「关于与更新」，点击「检查更新」。服务仅在此时匿名查询 GitHub 最新正式 Release，与本地 `VERSION` 比较。普通提交不会触发更新提示。仓库未公开、尚未发布、网络不可用或请求受限时，其他功能仍可使用。
+
+发现新版本可查看发布说明并前往 GitHub 下载。程序不会自动覆盖文件。先停止服务并妥善备份本地配置及数据，再将新版解压到新目录，恢复配置与数据并安装依赖。使用 Git 的用户可以在确认工作区无冲突后执行 `git pull --ff-only`。详见[变更记录](CHANGELOG.md)和[安全说明](SECURITY.md)。
 
 ## 功能特性
 
@@ -13,9 +60,9 @@
 - 快捷筛选保留搜索和课程条件，替换状态与日期条件。作业页「未完成」只显示待交作业，考试页可单独筛选待考或未开始。过期任务请单独查看
 - 页面每分钟及切回前台时按缓存重算倒计时和统计。点击更新时间可看详情，获取学习通新数据仍需手动刷新
 - 展示剩余时间、具体截止时间、课程、状态（待交/已交/已过期）
-- 按课程、状态筛选；按剩余时间/截止时间排序；截止时间范围过滤
+- 按课程、状态筛选；按紧急程度或截止时间排序；截止时间范围过滤
 - 每条任务带超链接，点击直达学习通原任务页
-- 前端内置首次引导、配置向导、安全提示、常见问题 FAQ
+- 可搜索任务标题、切换深浅主题，在设置中手动检查更新
 
 ## 刷新、重试与变化记录
 
@@ -25,95 +72,11 @@
 - 按课程、班级、任务类型及任务 ID 匹配，缺少考试 ID 时使用标题。同名且没有 ID 的考试可能无法准确区分。作业预计截止时间的变动不超过原始倒计时的显示精度时不提醒。未显示的任务不推断为已交。
 - 刷新接口支持 `POST api/refresh`，传入 `{"background":true}` 以启动后台任务，可附加 `"retry":true`。页面通过 `GET api/refresh/status` 查询进度，`GET api/meta` 提供最近一次报告。未传后台参数时保持同步调用兼容。
 
-## 快速开始
+## 验证与排错
 
-### 1. 安装依赖
+- 报端口占用时检查是否已启动另一份实例，或将 `port` 改为空闲的浏览器可用端口。
+- 独立模式请用页面所在的本机地址操作。代理模式下请从登录入口刷新和更新 Cookie。
+- 可访问相对路径 `api/refresh/status` 检查服务状态。应用日志和访问日志保存在 `logs/`。
+- 在项目根目录运行 `python -m unittest discover`。前端逻辑测试另需 Node.js，执行 `node --test tests/overview.test.js`。
 
-```bash
-pip install -r requirements.txt
-```
-
-### 2. 配置登录态
-
-**方式一（推荐）：网页配置向导**
-
-在主站仓库初始化看板的 Basic Auth 后，通过主站入口登录，再按页面引导完成 Cookie 配置。直接访问 Flask 端口时，可查看缓存，更新 Cookie 和刷新数据须经登录的 Nginx 入口。作业和考试所需的 enc 参数会自动提取。
-
-刷新时若弹出「学习通设置」，请重新登录学习通，打开「正在学」课程列表，从浏览器 Network 中找到 `mooc1.chaoxing.com/visit/courselistdata` 请求。仅将请求头中的 Cookie 值粘贴到看板设置中。看板会验证个人主页和课程列表，能读取课程后才保存。验证失败时原配置和缓存会保留。保存后关闭设置，再点击「刷新数据」。
-
-主站的 `/apps/chaoxing/api/` 需沿用页面的访问控制并关闭 `proxy_intercept_errors`，以便前端区分学习通登录失效和网关故障。
-
-**方式二：手动配置文件**
-
-```bash
-Copy-Item config/config.example.json config/account.json
-# 编辑 account.json，填入 cookie
-```
-
-`config/account.json` 包含完整登录凭证，只应保存在本机，不要分享或提交到版本库。
-
-### 3. 启动
-
-Windows 推荐运行：
-
-```powershell
-.\start.bat
-```
-
-也可以直接运行：
-
-```powershell
-python app.py
-```
-
-应用直连入口：<http://127.0.0.1:18100/>
-
-接入 `inochi-web-stack` 后的主站入口：<http://127.0.0.1/apps/chaoxing/>
-
-应用后端只监听 `127.0.0.1:18100`，由本机 Nginx 反向代理。写接口校验 Nginx 在通过 Basic Auth 后附加的代理凭据。主站的初始化脚本将凭据保存至本机 `data/chaoxing-proxy-token`。
-
-如使用 `inochi-web-stack`，可在主站目录运行 `Quick-Start-All.bat`。它会验证并启动 Nginx、按本机注册表启动项目，然后打开主站。主站仓库与本项目保持独立，不要求使用固定磁盘路径。
-
-## 隐私与版本控制
-
-- `config/account.json` 保存完整登录 Cookie，只能保留在本机。
-- `data/` 保存课程、作业和考试缓存，以及本机代理凭据，可能包含个人及课程信息。
-- `logs/` 保存应用和访问日志。
-- 上述内容以及 `.env`、本机接入备份、虚拟环境和编辑器配置均已被 `.gitignore` 排除。
-- 分享日志、截图或故障信息前仍应检查是否包含账号、课程或请求信息。
-- 如果凭据曾被提交到 Git 历史或发送给他人，应立即退出登录、重新登录并更新 Cookie；仅删除文件不足以撤销泄露。
-
-## 目录结构
-
-```
-├── app.py                 # Flask 入口 + API 路由
-├── changes.py             # 任务匹配与变化检测
-├── config/
-│   ├── account.json       # 账号/Cookie/enc 配置（.gitignore）
-│   └── config.example.json
-├── crawler/
-│   ├── auth.py            # Cookie 读取/验证
-│   ├── common.py          # 课程上下文与公共解析逻辑
-│   ├── courses.py         # 课程列表抓取
-│   ├── homework.py        # 作业抓取
-│   └── exam.py            # 考试抓取
-├── static/
-│   ├── index.html
-│   ├── css/style.css
-│   └── js/                # app.js、overview.js、refresh.js
-├── data/                  # 缓存数据（.gitignore）
-├── logs/                  # 应用/访问日志（.gitignore）
-├── start.bat              # Windows 启动脚本
-├── tests/                 # 单元测试
-└── requirements.txt
-```
-
-## 关键说明：自动提取 enc 参数
-
-作业/考试列表接口需要 `workEnc`/`examEnc` 参数。这些值藏在课程中间页（`stucoursemiddle` 跳转后的 HTML）里，本工具会**自动请求中间页并提取**，无需手动配置。用户只需提供登录 Cookie 即可。
-
-作业列表只返回相对剩余时间，界面中的作业截止时间因此标记为“预计截止”；考试截止时间使用页面提供的绝对时间。
-
-## 免责声明
-
-本项目仅供学习交流，使用者需自行承担因使用本工具产生的一切后果。
+项目按 [MIT 许可证](LICENSE) 分发。
