@@ -8,10 +8,36 @@ set "PYTHON_ARGS="
 set "PYTHONUTF8=1"
 set "PYTHONDONTWRITEBYTECODE=1"
 set "NO_COLOR=1"
+set "ACTION="
+if "%~1"=="" goto :menu
 if /I "%~1"=="--no-browser" (
     set "CHAOXING_OPEN_BROWSER=0"
+    set "ACTION=console"
 )
+if /I "%~1"=="--show-console" set "ACTION=console"
+if /I "%~1"=="--background" set "ACTION=background"
+if /I "%~1"=="--stop" set "ACTION=stop"
+if /I "%~1"=="--status" set "ACTION=status"
+if not defined ACTION goto :usage
+if not "%~2"=="" goto :usage
+goto :run
 
+:menu
+echo [1] Start with console
+echo [2] Start in background
+echo [3] Stop this dashboard
+echo [4] Check status
+echo [Q] Quit
+choice.exe /c 1234Q /n /m "Select an option: "
+set "SELECTED=%errorlevel%"
+if "%SELECTED%"=="5" exit /b 0
+if "%SELECTED%"=="1" set "ACTION=console"
+if "%SELECTED%"=="2" set "ACTION=background"
+if "%SELECTED%"=="3" set "ACTION=stop"
+if "%SELECTED%"=="4" set "ACTION=status"
+if not defined ACTION exit /b 1
+
+:run
 if exist ".venv\Scripts\python.exe" (
     set "PYTHON_EXE=.venv\Scripts\python.exe"
 ) else (
@@ -30,21 +56,13 @@ if not defined PYTHON_EXE goto :no_python
 "%PYTHON_EXE%" %PYTHON_ARGS% -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)" >nul 2>&1
 if errorlevel 1 goto :old_python
 
-"%PYTHON_EXE%" %PYTHON_ARGS% -c "import flask, requests, bs4" >nul 2>&1
-if errorlevel 1 (
-    echo Required packages are missing. Installing from requirements.txt...
-    "%PYTHON_EXE%" %PYTHON_ARGS% -m pip install -r requirements.txt
-    if errorlevel 1 goto :install_failed
-    echo.
-)
-
-echo Starting Chaoxing Dashboard...
-echo Press Ctrl+C to stop.
-echo.
-
-"%PYTHON_EXE%" %PYTHON_ARGS% app.py
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0manage-dashboard.ps1" -Action "%ACTION%"
 set "EXIT_CODE=%errorlevel%"
-if not "%EXIT_CODE%"=="0" echo Service exited with code %EXIT_CODE%.
+goto :finish
+
+:usage
+echo Usage: start.bat [--show-console ^| --background ^| --stop ^| --status ^| --no-browser]
+set "EXIT_CODE=1"
 goto :finish
 
 :no_python
@@ -56,10 +74,6 @@ goto :finish
 echo Python 3.10 or newer is required.
 set "EXIT_CODE=1"
 goto :finish
-
-:install_failed
-echo Failed to install required packages. Check your network and pip configuration.
-set "EXIT_CODE=1"
 
 :finish
 echo.
