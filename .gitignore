@@ -13,6 +13,7 @@ htmlcov/
 
 # 账号凭证与运行数据（敏感，绝不提交）
 config/account.json
+config/settings.json
 config/.account.json.*.tmp
 data/
 logs/

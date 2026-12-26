@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import socket
 import tempfile
 import threading
 import time
@@ -16,6 +17,7 @@ from pathlib import Path
 
 from flask import Flask, jsonify, request, send_from_directory
 
+from settings import load_settings
 from crawler.auth import LoginRequired, build_session, load_config, save_config, verify_login
 from crawler.common import InvalidList, fetch_course_encs
 from changes import LABELS, compare_tasks, course_key as _course_key
@@ -112,25 +114,37 @@ configure_logging()
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 128 * 1024
 _REFRESH_LOCK = threading.Lock()
-APP_PORT = int(os.environ.get("CHAOXING_PORT", "18100"))
+try:
+    SETTINGS = load_settings()
+except (OSError, ValueError) as exc:
+    raise SystemExit(f"Invalid deployment configuration: {exc}") from exc
+APP_PORT = SETTINGS["port"]
 LOCAL_URL = f"http://127.0.0.1:{APP_PORT}"
-BROWSER_URL = os.environ.get(
-    "CHAOXING_BROWSER_URL",
-    "http://127.0.0.1/apps/chaoxing/",
-)
+BROWSER_URL = SETTINGS["browser_url"] or LOCAL_URL + "/"
 
 
 @app.before_request
 def protect_local_api():
-    """Require the authenticated local proxy for writes."""
-    if request.method in {"GET", "HEAD", "OPTIONS"}:
+    writing = request.method not in {"GET", "HEAD", "OPTIONS"}
+    if SETTINGS["mode"] == "standalone":
+        suffix = "" if APP_PORT == 80 else f":{APP_PORT}"
+        if request.host not in {"127.0.0.1" + suffix, "localhost" + suffix}:
+            return jsonify(ok=False, error="请通过本机地址访问"), 403
+        if writing and (
+            request.headers.get("Origin") != f"http://{request.host}"
+            or request.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"
+            or request.headers.get("X-Dashboard-Request") != "1"
+        ):
+            return jsonify(ok=False, error="请从本机看板发起操作"), 403
+        return None
+    if not writing:
         return None
 
     try:
         expected_token = PROXY_TOKEN_FILE.read_text(encoding="ascii").strip()
     except (OSError, UnicodeError):
         expected_token = ""
-    supplied_token = request.headers.get("X-Inochi-Chaoxing-Proxy-Token", "")
+    supplied_token = request.headers.get(SETTINGS["proxy_header"], "")
     if (
         not re.fullmatch(r"[0-9a-f]{64}", expected_token)
         or not re.fullmatch(r"[0-9a-f]{64}", supplied_token)
@@ -220,7 +234,7 @@ def static_files(filename):
 @app.route("/api/config", methods=["GET"])
 def api_get_config():
     config = load_config()
-    return jsonify({"hasCookie": bool(config.get("cookie", "").strip())})
+    return jsonify({"homeUrl": SETTINGS["home_url"], "hasCookie": bool(config.get("cookie", "").strip())})
 
 
 @app.errorhandler(LoginRequired)
@@ -505,7 +519,15 @@ def api_meta():
 
 
 if __name__ == "__main__":
-    if os.environ.get("CHAOXING_OPEN_BROWSER") == "1":
+    try:
+        with socket.socket() as probe:
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            probe.bind(("127.0.0.1", APP_PORT))
+    except OSError as exc:
+        raise SystemExit(f"Cannot listen on {LOCAL_URL}: port busy or unavailable ({exc})") from exc
+    print(f"Mode: {SETTINGS['mode']} | App: {LOCAL_URL} | Entry: {BROWSER_URL}")
+    if SETTINGS["open_browser"]:
         browser_timer = threading.Timer(1.0, webbrowser.open, args=(BROWSER_URL,))
         browser_timer.daemon = True
         browser_timer.start()
@@ -513,5 +535,5 @@ if __name__ == "__main__":
     app.run(
         host="127.0.0.1",
         port=APP_PORT,
-        debug=os.environ.get("CHAOXING_DEBUG") == "1",
+        debug=False,
     )

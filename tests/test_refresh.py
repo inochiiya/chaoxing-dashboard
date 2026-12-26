@@ -51,10 +51,13 @@ class ChangeTests(unittest.TestCase):
 
 class RefreshTests(unittest.TestCase):
     def setUp(self):
+        deployment = patch.dict(app.SETTINGS, mode="proxy", proxy_header="X-Chaoxing-Proxy-Token")
+        deployment.start()
+        self.addCleanup(deployment.stop)
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         directory = Path(temp.name)
-        self.headers = {"X-Inochi-Chaoxing-Proxy-Token": "0" * 64}
+        self.headers = {"X-Chaoxing-Proxy-Token": "0" * 64}
         token = directory / "test-token"
         token.write_text("0" * 64)
         for name, value in dict(DATA_DIR=directory, PROXY_TOKEN_FILE=token,

@@ -146,7 +146,7 @@ function courseUrl(item) {
 
 async function api(path, options = {}) {
   const resp = await fetch(path, {
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-Dashboard-Request": "1" },
     ...options,
   });
   const contentType = resp.headers.get("content-type") || "";
@@ -428,6 +428,7 @@ function closeSetup() {
 
 async function loadConfigStatus() {
   const cfg = await api(`${API_BASE}/config`);
+  $("#homeLink").href = cfg.homeUrl || "./";
   $("#onboardBanner").classList.toggle("hidden", cfg.hasCookie);
   $("#cookieStatus").textContent = cfg.hasCookie ? "已保存 Cookie" : "尚未配置 Cookie";
 }

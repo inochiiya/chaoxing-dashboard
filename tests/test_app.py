@@ -8,6 +8,9 @@ import app as dashboard
 
 class AppTests(unittest.TestCase):
     def setUp(self):
+        deployment = patch.dict(dashboard.SETTINGS, mode="proxy", proxy_header="X-Chaoxing-Proxy-Token")
+        deployment.start()
+        self.addCleanup(deployment.stop)
         dashboard.app.config["TESTING"] = True
         self.client = dashboard.app.test_client()
         temp = TemporaryDirectory()
@@ -15,7 +18,7 @@ class AppTests(unittest.TestCase):
         data_dir = patch.object(dashboard, "DATA_DIR", Path(temp.name))
         data_dir.start()
         self.addCleanup(data_dir.stop)
-        self.proxy_headers = {"X-Inochi-Chaoxing-Proxy-Token": "a" * 64}
+        self.proxy_headers = {"X-Chaoxing-Proxy-Token": "a" * 64}
         token_patch = patch("app.PROXY_TOKEN_FILE")
         self.token_file = token_patch.start()
         self.addCleanup(token_patch.stop)
@@ -107,7 +110,7 @@ class AppTests(unittest.TestCase):
 
     def test_proxy_auth_is_required_for_writes(self):
         for path in ("/api/config/cookie", "/api/refresh"):
-            for headers in ({}, {"X-Inochi-Chaoxing-Proxy-Token": "b" * 64}):
+            for headers in ({}, {"X-Chaoxing-Proxy-Token": "b" * 64}):
                 with self.subTest(path=path, headers=headers):
                     self.assertEqual(self.client.post(path, headers=headers).status_code, 403)
 
@@ -119,10 +122,10 @@ class AppTests(unittest.TestCase):
     def test_https_origin_through_local_proxy(self):
         response = self.client.post(
             "/api/config/cookie",
-            base_url="http://inochi.top",
+            base_url="http://dashboard.example",
             headers={
                 **self.proxy_headers,
-                "Origin": "https://inochi.top",
+                "Origin": "https://dashboard.example",
                 "Sec-Fetch-Site": "same-origin",
                 "X-Forwarded-Proto": "https",
             },

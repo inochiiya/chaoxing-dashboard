@@ -1,0 +1,8 @@
+{
+  "mode": "standalone",
+  "port": 18100,
+  "open_browser": true,
+  "home_url": "",
+  "browser_url": "",
+  "proxy_header": "X-Chaoxing-Proxy-Token"
+}

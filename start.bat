@@ -10,11 +10,7 @@ set "PYTHONDONTWRITEBYTECODE=1"
 set "NO_COLOR=1"
 if /I "%~1"=="--no-browser" (
     set "CHAOXING_OPEN_BROWSER=0"
-) else if not defined CHAOXING_OPEN_BROWSER (
-    set "CHAOXING_OPEN_BROWSER=1"
 )
-set "CHAOXING_PORT=18100"
-set "CHAOXING_BROWSER_URL=http://127.0.0.1/apps/chaoxing/"
 
 if exist ".venv\Scripts\python.exe" (
     set "PYTHON_EXE=.venv\Scripts\python.exe"
@@ -43,9 +39,6 @@ if errorlevel 1 (
 )
 
 echo Starting Chaoxing Dashboard...
-echo App: http://127.0.0.1:18100
-echo Site: http://127.0.0.1/apps/chaoxing/
-echo The default browser will open automatically.
 echo Press Ctrl+C to stop.
 echo.
 
