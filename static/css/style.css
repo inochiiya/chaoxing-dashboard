@@ -656,3 +656,10 @@ kbd { background: #f1f5f9; border: 1px solid var(--border); border-radius: 4px; 
   #refreshReport .modal-body { padding: 12px; }
   #refreshReport table { font-size: 12px; }
 }
+
+.about { border-top: 1px solid var(--border); padding-top: 18px; margin: 0; font-size: 13px; }
+.about a { color: var(--primary); }
+.about .step-actions { gap: 8px 12px; }
+#checkUpdates { margin-left: auto; min-height: 36px; }
+#updateStatus:not(:empty) { margin-top: 10px; }
+#releaseNotes { white-space: pre-wrap; line-height: 1.6; margin: 10px 0; }

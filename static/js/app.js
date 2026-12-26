@@ -428,9 +428,38 @@ function closeSetup() {
 
 async function loadConfigStatus() {
   const cfg = await api(`${API_BASE}/config`);
+  $("#localVersion").textContent = "当前版本 v" + cfg.version;
+  $("#repoLink").href = cfg.repository;
   $("#homeLink").href = cfg.homeUrl || "./";
   $("#onboardBanner").classList.toggle("hidden", cfg.hasCookie);
   $("#cookieStatus").textContent = cfg.hasCookie ? "已保存 Cookie" : "尚未配置 Cookie";
+}
+
+async function checkUpdates() {
+  const button = $("#checkUpdates");
+  const status = $("#updateStatus");
+  button.disabled = true;
+  $("#releaseInfo").hidden = true;
+  status.className = "hint";
+  status.textContent = "正在检查更新…";
+  try {
+    const release = await api(API_BASE + "/updates/check", {method: "POST"});
+    if (release.error) throw new Error(release.error);
+    status.className = "sync-ok";
+    status.textContent = release.newer
+      ? "发现新版本 v" + release.version + (release.published ? " · 发布于 " + release.published : "")
+      : "已是最新版本";
+    if (release.newer) {
+      $("#releaseNotes").textContent = release.notes || "此版本没有附带更新说明。";
+      $("#downloadRelease").href = release.url;
+      $("#releaseInfo").hidden = false;
+    }
+  } catch (error) {
+    status.className = "sync-failed";
+    status.textContent = error.message || "检查失败，请稍后重试。";
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function saveCookie() {
@@ -583,6 +612,7 @@ function bindEvents() {
 
 
   $("#btnGoSetup").addEventListener("click", () => openSetup());
+  $("#checkUpdates").addEventListener("click", checkUpdates);
   $("#btnSettings").addEventListener("click", () => openSetup());
   document.addEventListener("keydown", event => {
     if (event.key === "Escape" && !$("#setupModal").classList.contains("hidden")) closeSetup();

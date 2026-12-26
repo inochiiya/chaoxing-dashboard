@@ -162,6 +162,19 @@
           <h3>配置完成后</h3>
           <p class="hint">保存 Cookie 后，点击右上角「刷新数据」即可自动抓取所有课程的作业与考试。作业/考试的 <code>enc</code> 参数会由程序自动提取，无需手动配置。</p>
         </div>
+        <section class="setup-step about" aria-labelledby="aboutTitle">
+          <h3 id="aboutTitle">关于与更新</h3>
+          <div class="step-actions">
+            <a id="repoLink" target="_blank" rel="noopener noreferrer">Chaoxing Dashboard</a>
+            <span class="hint" id="localVersion"></span>
+            <button type="button" class="btn btn-ghost btn-small" id="checkUpdates">检查更新</button>
+          </div>
+          <p id="updateStatus" class="hint" role="status"></p>
+          <div id="releaseInfo" hidden>
+            <p id="releaseNotes"></p>
+            <a id="downloadRelease" target="_blank" rel="noopener noreferrer">前往 GitHub 下载 ↗</a>
+          </div>
+        </section>
       </div>
     </div>
   </div>

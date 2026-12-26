@@ -18,6 +18,7 @@ from pathlib import Path
 from flask import Flask, jsonify, request, send_from_directory
 
 from settings import load_settings
+from updates import VERSION, REPO_URL, check_release
 from crawler.auth import LoginRequired, build_session, load_config, save_config, verify_login
 from crawler.common import InvalidList, fetch_course_encs
 from changes import LABELS, compare_tasks, course_key as _course_key
@@ -234,7 +235,13 @@ def static_files(filename):
 @app.route("/api/config", methods=["GET"])
 def api_get_config():
     config = load_config()
-    return jsonify({"homeUrl": SETTINGS["home_url"], "hasCookie": bool(config.get("cookie", "").strip())})
+    return jsonify(homeUrl=SETTINGS["home_url"], hasCookie=bool(config.get("cookie", "").strip()),
+                   version=VERSION, repository=REPO_URL)
+
+
+@app.post("/api/updates/check")
+def api_check_updates():
+    return jsonify(check_release())
 
 
 @app.errorhandler(LoginRequired)
