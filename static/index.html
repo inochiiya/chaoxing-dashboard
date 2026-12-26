@@ -4,15 +4,31 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>超星学习通 · 作业/考试看板</title>
+  <meta name="color-scheme" content="light dark" />
+  <script src="static/js/theme.js"></script>
   <link rel="stylesheet" href="static/css/style.css" />
 </head>
 <body>
   <!-- 顶部导航 -->
   <header class="topbar">
     <div class="topbar-inner">
-      <h1 class="brand">超星学习通<span>作业与考试看板</span></h1>
-      <div class="topbar-meta">
+      <h1 class="brand">
+        <svg class="brand-mark" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <rect width="36" height="36" rx="11" fill="currentColor"/>
+          <path d="M7 10.5c4-.8 7.6-.1 11 2.2 3.4-2.3 7-3 11-2.2v14c-4-.8-7.6-.1-11 2.1-3.4-2.2-7-2.9-11-2.1z" stroke="white" stroke-width="1.8" stroke-linejoin="round"/>
+          <path d="M18 13v13M10.5 15l4 1.1m-4 3.4 4 1.1M21 18l1.5 1.5 3.2-4" stroke="white" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span>超星学习通<small>作业与考试看板</small></span>
+      </h1>
+      <div class="topbar-nav">
+        <nav class="tabs dashboard-tabs" aria-label="看板页面">
+          <button class="tab active" data-tab="overview" aria-pressed="true">概览</button>
+          <button class="tab" data-tab="homework" aria-pressed="false">作业</button>
+          <button class="tab" data-tab="exam" aria-pressed="false">考试</button>
+        </nav>
         <button id="lastUpdate" class="last-update" title="查看更新时间和抓取详情">正在加载…</button>
+      </div>
+      <div class="topbar-meta">
         <a class="btn btn-ghost icon-btn" id="homeLink" href="./" title="返回首页" aria-label="返回首页">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7M5 9v11h14V9M10 20v-6h4v6"/></svg>
         </a>
@@ -28,24 +44,19 @@
     </div>
   </header>
 
-  <!-- 安全提示条 -->
-  <div class="banner banner-warn">
-    ⚠️ 本工具仅用于<b>查看</b>作业/考试信息，请勿用于自动答题、刷课或自动提交，避免账号风险。
-  </div>
-
-  <!-- 首次引导横幅 -->
-  <div id="onboardBanner" class="banner banner-info hidden">
-    <span>👋 首次使用？需要先配置登录态（Cookie）才能抓取数据。</span>
-    <button id="btnGoSetup" class="btn btn-small">立即配置</button>
-  </div>
-
-  <!-- 主体 -->
   <main class="container">
-    <!-- Tab 切换 -->
-    <div class="tabs">
-      <button class="tab active" data-tab="overview" aria-pressed="true">概览</button>
-      <button class="tab" data-tab="homework" aria-pressed="false">作业</button>
-      <button class="tab" data-tab="exam" aria-pressed="false">考试</button>
+    <aside class="banner banner-warn" id="usageNotice" aria-label="使用提示">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 2 4 5v6c0 5.2 3.5 8.8 8 11 4.5-2.2 8-5.8 8-11V5zM12 7.5v5m0 3.4v.1"/>
+      </svg>
+      <span>本工具仅用于<b>查看</b>作业/考试信息，请勿用于自动答题、刷课或自动提交，避免账号风险。</span>
+      <button type="button" id="closeNotice" aria-label="关闭使用提示" title="关闭使用提示">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m5 5 10 10M5 15 15 5"/></svg>
+      </button>
+    </aside>
+    <div id="onboardBanner" class="banner banner-info hidden">
+      <span>首次使用请先配置学习通 Cookie，验证后即可刷新任务。</span>
+      <button id="btnGoSetup" class="btn btn-small">立即配置</button>
     </div>
 
     <!-- 筛选区 -->
@@ -103,33 +114,35 @@
     </div>
 
     <!-- 常见问题 FAQ -->
-    <section class="faq">
-      <h2>常见问题</h2>
-      <details>
-        <summary>为什么作业/考试列表为空？</summary>
-        <p>可能原因：① 该课程确实没有发布作业或考试；② 登录态已经失效；③ 学习通页面结构或接口临时发生变化。请先更新 Cookie 并重新刷新。</p>
-      </details>
-      <details>
-        <summary>需要手动配置 enc 参数吗？</summary>
-        <p>不需要。程序会在每次刷新时从课程中间页自动读取作业和考试所需的 enc 参数。</p>
-      </details>
-      <details>
-        <summary>如何更新 Cookie？</summary>
-        <p>重新登录学习通后，点击顶部刷新按钮旁的「学习通设置」，按提示复制课程列表请求的 Cookie，验证并保存。</p>
-      </details>
-      <details>
-        <summary>剩余时间为什么可能不准确？</summary>
-        <p>考试按学习通公布的时间显示。作业使用相对剩余时间推算，标记为「预计截止」。若老师调整时间，请刷新数据。</p>
-      </details>
-      <details>
-        <summary>为什么有的考试显示「未开始」却没有倒计时？</summary>
-        <p>学习通有时只给出状态或参加条件。没有明确开考时间时，请刷新数据确认是否开放。有开考时间时，看板会自动更新倒计时和待考状态，实际参加资格以学习通为准。截止统计包含有截止时间的未开始考试。</p>
-      </details>
-      <details>
-        <summary>会不会有账号风险？</summary>
-        <p>本工具只做只读抓取、不自动答题/提交，且默认手动触发、低频请求。但超星服务协议禁止自动化工具，请勿高频刷新，避免同一账号在手机 App 前台活跃时同时运行本工具。</p>
-      </details>
-    </section>
+    <details class="faq">
+      <summary>常见问题</summary>
+      <div class="faq-questions">
+        <details>
+          <summary>为什么作业/考试列表为空？</summary>
+          <p>可能原因：① 该课程确实没有发布作业或考试；② 登录态已经失效；③ 学习通页面结构或接口临时发生变化。请先更新 Cookie 并重新刷新。</p>
+        </details>
+        <details>
+          <summary>需要手动配置 enc 参数吗？</summary>
+          <p>不需要。程序会在每次刷新时从课程中间页自动读取作业和考试所需的 enc 参数。</p>
+        </details>
+        <details>
+          <summary>如何更新 Cookie？</summary>
+          <p>重新登录学习通后，点击顶部刷新按钮旁的「学习通设置」，按提示复制课程列表请求的 Cookie，验证并保存。</p>
+        </details>
+        <details>
+          <summary>剩余时间为什么可能不准确？</summary>
+          <p>考试按学习通公布的时间显示。作业使用相对剩余时间推算，标记为「预计截止」。若老师调整时间，请刷新数据。</p>
+        </details>
+        <details>
+          <summary>为什么有的考试显示「未开始」却没有倒计时？</summary>
+          <p>学习通有时只给出状态或参加条件。没有明确开考时间时，请刷新数据确认是否开放。有开考时间时，看板会自动更新倒计时和待考状态，实际参加资格以学习通为准。截止统计包含有截止时间的未开始考试。</p>
+        </details>
+        <details>
+          <summary>会不会有账号风险？</summary>
+          <p>本工具只做只读抓取、不自动答题/提交，且默认手动触发、低频请求。但超星服务协议禁止自动化工具，请勿高频刷新，避免同一账号在手机 App 前台活跃时同时运行本工具。</p>
+        </details>
+      </div>
+    </details>
   </main>
 
   <!-- 配置向导弹层 -->

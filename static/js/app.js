@@ -14,6 +14,8 @@ const state = {
   listErrors: {},
   filters: defaultFilters(),
   scope: "",
+  overviewView: "timeline",
+  overviewAllTasks: false,
   meta: null,
   pageError: "",
 };
@@ -582,6 +584,7 @@ function resetFilters(quick = "") {
 }
 
 function selectTab(tab) {
+  const changed = tab !== state.tab;
   state.tab = tab;
   state.scope = "";
   document.querySelectorAll("[data-tab]").forEach(button => {
@@ -592,11 +595,15 @@ function selectTab(tab) {
   $("#filterSlot").hidden = tab === "overview";
   if (tab !== "overview") renderStatusFilter();
   render();
+  if (changed) window.scrollTo(0, 0);
 }
 
 function bindEvents() {
   bindFloatingFilters();
-  $("#btnTheme").addEventListener("click", toggleTheme);
+  $("#closeNotice").addEventListener("click", () => {
+    $("#usageNotice").hidden = true;
+    document.querySelector(".dashboard-tabs .active").focus({ preventScroll: true });
+  });
   bindRefresh();
   document.querySelectorAll("[data-tab]").forEach(tab => {
     tab.addEventListener("click", () => selectTab(tab.dataset.tab));
@@ -646,27 +653,9 @@ function bindEvents() {
   });
 }
 
-function applyTheme(theme) {
-  const value = theme === "dark" ? "dark" : "light";
-  document.documentElement.dataset.theme = value;
-  const themeButton = $("#btnTheme");
-  const label = value === "dark" ? "切换到浅色主题" : "切换到深色主题";
-  themeButton.title = label;
-  themeButton.setAttribute("aria-label", label);
-}
-
-function toggleTheme() {
-  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-  localStorage.setItem("theme", next);
-  applyTheme(next);
-}
-
 // ---------- 初始化 ----------
 
 async function init() {
-  const savedTheme = localStorage.getItem("theme");
-  const preferredTheme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  applyTheme(savedTheme || preferredTheme);
   bindEvents();
   $("#filterSort").value = state.filters.sort;
   function tick() {
