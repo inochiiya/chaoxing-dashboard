@@ -4,11 +4,11 @@ from unittest.mock import Mock, patch
 
 import requests
 
-from crawler.auth import LoginRequired, build_session
-from crawler.courses import _extract_courses, fetch_courses
-from crawler.exam import _classify_status as classify_exam
-from crawler.exam import _extract_exams, fetch_exam
-from crawler.homework import _extract_works, fetch_homework
+from backend.crawler.auth import LoginRequired, build_session
+from backend.crawler.courses import _extract_courses, fetch_courses
+from backend.crawler.exam import _classify_status as classify_exam
+from backend.crawler.exam import _extract_exams, fetch_exam
+from backend.crawler.homework import _extract_works, fetch_homework
 
 
 COURSE = {
@@ -211,7 +211,7 @@ class PaginationTests(unittest.TestCase):
         """
         return Mock(text=html, url="https://mooc1.chaoxing.com/list", status_code=200)
 
-    @patch("crawler.common.sleep")
+    @patch("backend.crawler.common.sleep")
     def test_fetches_all_pages_and_deduplicates_rows(self, _sleep):
         for fetch, token, id_field, make_row in (
             (
@@ -236,7 +236,7 @@ class PaginationTests(unittest.TestCase):
                 first, second = [call.kwargs["params"] for call in session.get.call_args_list]
                 self.assertEqual(second, {**first, "pageNum": 2})
 
-    @patch("crawler.common.sleep")
+    @patch("backend.crawler.common.sleep")
     def test_repeated_first_page_does_not_return_partial_results(self, _sleep):
         session = Mock()
         row = '<li onclick="goTask(this);" data="/task?workId=101"><p class="overHidden2">作业</p></li>'

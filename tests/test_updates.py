@@ -4,14 +4,14 @@ from unittest.mock import patch
 
 import requests
 
-import app
-import updates
+from backend import app
+from backend import updates
 
 
 @patch.object(updates, "VERSION", "1.9.0")
 class UpdateTests(unittest.TestCase):
     def setUp(self):
-        http = patch("updates.requests.get")
+        http = patch("backend.updates.requests.get")
         self.get = http.start()
         self.addCleanup(http.stop)
         self.response = self.get.return_value.__enter__.return_value
@@ -49,7 +49,7 @@ class UpdateTests(unittest.TestCase):
     def test_only_on_manual_request(self):
         client = app.app.test_client()
         url = f"http://127.0.0.1:{app.APP_PORT}"
-        with patch("app.load_config", return_value={}):
+        with patch("backend.app.load_config", return_value={}):
             self.assertIn("version", client.get("/api/config", base_url=url).json)
         self.assertEqual(client.post("/api/updates/check", base_url=url).status_code, 403)
         self.get.assert_not_called()

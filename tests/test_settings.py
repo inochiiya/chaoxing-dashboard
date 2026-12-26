@@ -4,8 +4,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-import app
-from settings import DEFAULTS, load_settings
+from backend import app
+from backend.settings import DEFAULTS, load_settings
 
 
 class SettingsTests(unittest.TestCase):

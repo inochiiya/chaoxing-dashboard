@@ -1,11 +1,12 @@
 """Manual, anonymous lookup of the latest full release."""
 import json
 import re
-from pathlib import Path
 
 import requests
 
-VERSION = Path(__file__).with_name("VERSION").read_text("ascii").strip()
+from .settings import ROOT
+
+VERSION = (ROOT / "VERSION").read_text("ascii").strip()
 REPO = "inochiiya/chaoxing-dashboard"
 REPO_URL = f"https://github.com/{REPO}"
 LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"

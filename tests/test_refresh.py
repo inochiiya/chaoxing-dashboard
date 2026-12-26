@@ -5,9 +5,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, patch
 
-import app
-from changes import compare_tasks
-from crawler.common import InvalidList, validate_list
+from backend import app
+from backend.changes import compare_tasks
+from backend.crawler.common import InvalidList, validate_list
 
 COURSE = dict(courseId="1", classId="2", name="课程")
 TASK = dict(courseId="1", classId="2", workId="3", title="练习", status="待交")
@@ -151,7 +151,7 @@ class RefreshTests(unittest.TestCase):
         other = dict(COURSE, courseId="99", name="第二门课")
         app.fetch_courses.return_value = [COURSE, other]
         app.fetch_homework.side_effect = lambda c, **kw: [dict(TASK, courseId=c["courseId"])]
-        with patch("app.time.sleep"):
+        with patch("backend.app.time.sleep"):
             self.refresh()
         app.fetch_courses.return_value = [COURSE]
         app.fetch_homework.side_effect = None

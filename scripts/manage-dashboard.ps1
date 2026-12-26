@@ -5,8 +5,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-Set-Location -LiteralPath $PSScriptRoot
-$appPath = Join-Path $PSScriptRoot "app.py"
+$projectRoot = Split-Path -Parent $PSScriptRoot
+Set-Location -LiteralPath $projectRoot
+$appPath = Join-Path $projectRoot "app.py"
 $appArgument = [regex]::Escape($appPath)
 $appCommand = '(?:^|\s)(?:"' + $appArgument + '"|' + $appArgument + ')\s*$'
 
@@ -38,7 +39,7 @@ try {
     if ($env:PYTHON_ARGS) { $pythonArguments += $env:PYTHON_ARGS }
     $python = & $env:PYTHON_EXE @pythonArguments -c "import sys; print(sys.executable)"
     if ($LASTEXITCODE -ne 0 -or !$python) { throw "Cannot resolve Python executable." }
-    $port = & $python -c "from settings import load_settings; print(load_settings()['port'])"
+    $port = & $python -c "from backend.settings import load_settings; print(load_settings()['port'])"
     if ($LASTEXITCODE -ne 0) { throw "Cannot read dashboard settings." }
 
     $probe = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, [int]$port)

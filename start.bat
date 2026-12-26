@@ -56,7 +56,7 @@ if not defined PYTHON_EXE goto :no_python
 "%PYTHON_EXE%" %PYTHON_ARGS% -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)" >nul 2>&1
 if errorlevel 1 goto :old_python
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0manage-dashboard.ps1" -Action "%ACTION%"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\manage-dashboard.ps1" -Action "%ACTION%"
 set "EXIT_CODE=%errorlevel%"
 goto :finish
 

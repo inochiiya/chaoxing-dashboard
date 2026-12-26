@@ -8,8 +8,9 @@ from urllib.parse import urlparse
 
 import requests
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-CONFIG_PATH = BASE_DIR / "config" / "account.json"
+from ..settings import ROOT
+
+CONFIG_PATH = ROOT / "config" / "account.json"
 
 CHAOXING_COOKIE_DOMAIN = ".chaoxing.com"
 

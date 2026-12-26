@@ -9,7 +9,9 @@
 1. 下载项目 ZIP 并解压到有写入权限的目录，或使用 Git 克隆仓库。
 2. Windows 用户双击 `start.bat`。脚本优先使用项目的 `.venv`，否则使用系统 Python，缺少依赖时会尝试用 pip 安装。
 3. 浏览器默认打开 <http://127.0.0.1:18100/>。在设置中按提示粘贴自己的学习通 Cookie，点击「验证并保存」，再点击「刷新数据」。
-4. 使用时保持服务运行。按 Ctrl+C 停止服务。
+4. 启动菜单可选择显示控制台、后台运行、停止或查看状态。显示控制台时也可按 Ctrl+C 停止。后台运行后可再次打开菜单停止，日志保存在 `logs/`。
+
+也可直接运行 `start.bat --show-console`、`start.bat --background`、`start.bat --stop` 或 `start.bat --status`。脚本会检查本项目是否已经启动，以及配置端口是否可用。`--no-browser` 保留给需要跳过菜单和浏览器的启动流程。
 
 其他系统或希望使用隔离环境的用户可以在项目目录执行以下命令。Windows 请将激活命令换成 `.venv\Scripts\activate.bat`（cmd）。
 

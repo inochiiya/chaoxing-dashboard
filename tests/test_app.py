@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, patch
 
-import app as dashboard
+from backend import app as dashboard
 
 
 class AppTests(unittest.TestCase):
@@ -19,7 +19,7 @@ class AppTests(unittest.TestCase):
         data_dir.start()
         self.addCleanup(data_dir.stop)
         self.proxy_headers = {"X-Chaoxing-Proxy-Token": "a" * 64}
-        token_patch = patch("app.PROXY_TOKEN_FILE")
+        token_patch = patch("backend.app.PROXY_TOKEN_FILE")
         self.token_file = token_patch.start()
         self.addCleanup(token_patch.stop)
         self.token_file.read_text.return_value = "a" * 64
@@ -30,8 +30,8 @@ class AppTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             response.close()
 
-    @patch("app.save_config")
-    @patch("app.verify_login", return_value=False)
+    @patch("backend.app.save_config")
+    @patch("backend.app.verify_login", return_value=False)
     def test_invalid_cookie_is_not_saved(self, _verify_login, save_config):
         response = self.client.post(
             "/api/config/cookie",
@@ -52,12 +52,12 @@ class AppTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 409)
 
-    @patch("app.verify_login", return_value=True)
+    @patch("backend.app.verify_login", return_value=True)
     def test_course_login_failure_after_valid_homepage(self, _verify):
         with (
-            patch("app.fetch_courses", side_effect=dashboard.LoginRequired),
-            patch("app.save_config") as save,
-            patch("app._save_cache") as cache,
+            patch("backend.app.fetch_courses", side_effect=dashboard.LoginRequired),
+            patch("backend.app.save_config") as save,
+            patch("backend.app._save_cache") as cache,
         ):
             status = self.client.get("/api/auth/status")
             self.assertFalse(status.get_json()["loginValid"])
@@ -69,12 +69,12 @@ class AppTests(unittest.TestCase):
             cache.assert_not_called()
             self.assertFalse(dashboard._REFRESH_LOCK.locked())
 
-    @patch("app.verify_login", return_value=True)
+    @patch("backend.app.verify_login", return_value=True)
     def test_course_data_failures_do_not_replace_cookie_or_cache(self, _verify):
         with (
-            patch("app.fetch_courses") as fetch,
-            patch("app.save_config") as save,
-            patch("app._save_cache") as cache,
+            patch("backend.app.fetch_courses") as fetch,
+            patch("backend.app.save_config") as save,
+            patch("backend.app._save_cache") as cache,
         ):
             for result, code in [([], "COURSE_EMPTY"), (TimeoutError("private"), "COURSE_UNAVAILABLE")]:
                 fetch.side_effect = [result, result]
@@ -86,13 +86,13 @@ class AppTests(unittest.TestCase):
             save.assert_not_called()
             cache.assert_not_called()
 
-    @patch("app.verify_login", return_value=True)
+    @patch("backend.app.verify_login", return_value=True)
     def test_login_expires_during_refresh(self, _verify):
         with (
-            patch("app.fetch_courses", return_value=[{"courseId": "1", "classId": "2"}]) as fetch,
-            patch("app.fetch_course_encs", return_value={"exam": "abc", "work": ""}),
-            patch("app.fetch_exam", side_effect=dashboard.LoginRequired),
-            patch("app._save_cache") as save,
+            patch("backend.app.fetch_courses", return_value=[{"courseId": "1", "classId": "2"}]) as fetch,
+            patch("backend.app.fetch_course_encs", return_value={"exam": "abc", "work": ""}),
+            patch("backend.app.fetch_exam", side_effect=dashboard.LoginRequired),
+            patch("backend.app._save_cache") as save,
         ):
             response = self.client.post("/api/refresh", headers=self.proxy_headers)
             self.assertEqual(response.status_code, 401)
@@ -175,15 +175,15 @@ class AppTests(unittest.TestCase):
 
         fake_session = MagicMock()
         with (
-            patch("app.build_session", return_value=fake_session),
-            patch("app.verify_login", return_value=True),
-            patch("app.fetch_courses", return_value=courses),
-            patch("app.fetch_course_encs", return_value={"work": "a" * 32, "exam": "b" * 32}),
-            patch("app.fetch_homework", side_effect=fetch_homework),
-            patch("app.fetch_exam", return_value=[]),
-            patch("app._load_cache", side_effect=load_cache),
-            patch("app._save_cache", side_effect=save_cache),
-            patch("app.time.sleep"),
+            patch("backend.app.build_session", return_value=fake_session),
+            patch("backend.app.verify_login", return_value=True),
+            patch("backend.app.fetch_courses", return_value=courses),
+            patch("backend.app.fetch_course_encs", return_value={"work": "a" * 32, "exam": "b" * 32}),
+            patch("backend.app.fetch_homework", side_effect=fetch_homework),
+            patch("backend.app.fetch_exam", return_value=[]),
+            patch("backend.app._load_cache", side_effect=load_cache),
+            patch("backend.app._save_cache", side_effect=save_cache),
+            patch("backend.app.time.sleep"),
         ):
             response = self.client.post("/api/refresh", headers=self.proxy_headers)
 
