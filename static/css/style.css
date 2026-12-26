@@ -235,6 +235,7 @@ kbd { background: #f1f5f9; border: 1px solid var(--border); border-radius: 4px; 
 .setup-step h3 { margin: 0 0 8px; font-size: 15px; }
 .guide { margin: 8px 0 12px; padding-left: 20px; color: var(--text-muted); }
 .guide li { margin-bottom: 6px; }
+#cookieInput { max-width: 100%; resize: vertical; }
 .input {
   width: 100%;
   padding: 8px 10px;
