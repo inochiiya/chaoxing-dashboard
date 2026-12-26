@@ -359,7 +359,7 @@ kbd { background: #f1f5f9; border: 1px solid var(--border); border-radius: 4px; 
   .filter-panel-header h2 { margin: 0; font-size: 16px; }
   .filter-panel-header .btn { min-height: 44px; }
   .filter-panel .filters { border: 0; background: transparent; }
-  .floating-filters.is-active + .refresh-toast-viewport {
+  .floating-filters.is-active ~ .refresh-toast-viewport {
     bottom: calc(62px + env(safe-area-inset-bottom));
   }
 }
@@ -566,4 +566,92 @@ kbd { background: #f1f5f9; border: 1px solid var(--border); border-radius: 4px; 
   .quick button { padding: 8px 10px; }
   .task-row { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
   .task-row .remaining { grid-column: 2; }
+}
+
+/* 刷新进度、分课程结果和变化记录 */
+#syncPanel {
+  position: fixed;
+  inset: auto 16px 84px auto;
+  z-index: 45;
+  width: min(380px, calc(100vw - 32px));
+  padding: 14px 16px;
+  background: var(--floating-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--floating-shadow);
+  pointer-events: none;
+}
+#syncPanel > div:first-child { display: flex; gap: 12px; justify-content: space-between; font-size: 13px; }
+#syncStage { overflow-wrap: anywhere; }
+#syncCount, .change-list time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+#syncProgress {
+  position: relative;
+  overflow: hidden;
+  margin-top: 10px;
+  height: 6px;
+  border-radius: 6px;
+  background: var(--border);
+}
+#syncProgress span, #syncProgress::before {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--primary);
+}
+#syncProgress span { transform-origin: left; transition: transform 400ms ease-out; }
+#syncProgress:not([aria-valuenow]) span { visibility: hidden; transition: none; }
+#syncProgress:not([aria-valuenow])::before {
+  content: "";
+  width: 40%;
+  background: linear-gradient(90deg, transparent, var(--primary), transparent);
+  animation: sync-sweep 1.35s linear infinite;
+}
+@keyframes sync-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #syncProgress:not([aria-valuenow])::before { animation: none; width: 100%; }
+  #syncProgress span { transition: none; }
+}
+.last-update.has-failures {
+  color: var(--orange);
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 4px;
+}
+.last-update.has-failures:hover { text-decoration-style: solid; }
+#refreshReport {
+  width: min(700px, calc(100vw - 24px));
+  max-height: 85dvh;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  color: var(--text);
+  background: var(--floating-surface);
+  overflow-wrap: anywhere;
+}
+#refreshReport::backdrop { background: rgb(0 0 0 / 42%); }
+#refreshReport .modal-header { position: sticky; top: 0; background: var(--floating-surface); }
+#refreshReport table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; text-align: left; }
+#refreshReport :is(th, td) { padding: 10px 4px; border-bottom: 1px solid var(--border); vertical-align: top; }
+#refreshReport small, .change-list small, .change-list time { display: block; color: var(--text-muted); font-size: 12px; }
+.sync-ok { color: var(--green); }
+.sync-failed, small.stale-note { color: var(--orange); }
+.stale-note { display: block; font-size: 12px; margin-top: 4px; }
+.change-list { list-style: none; padding: 0; margin: 0; }
+.change-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 10px 0; overflow-wrap: anywhere; }
+.change-list li + li { border-top: 1px solid var(--border); }
+.change-tag { font-size: 12px; color: var(--primary-hover); background: var(--blue-bg); padding: 2px 8px; border-radius: 6px; }
+.change-deadline { color: var(--orange); background: var(--amber-bg); }
+.change-status { color: var(--text); background: var(--bg); }
+.refresh-toast { max-width: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+.refresh-toast.is-visible { pointer-events: auto; }
+.refresh-toast.partial { color: var(--orange); background: var(--floating-surface); }
+.refresh-toast button { border: 0; color: inherit; text-decoration: underline; background: transparent; cursor: pointer; padding: 5px; }
+@media (max-width: 600px) {
+  .change-list li { grid-template-columns: auto minmax(0, 1fr); gap: 3px 8px; }
+  .change-list time { grid-column: 2; }
+  #refreshReport .modal-body { padding: 12px; }
+  #refreshReport table { font-size: 12px; }
 }

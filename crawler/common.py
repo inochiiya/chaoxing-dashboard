@@ -79,3 +79,25 @@ def fetch_course_encs(session, course: dict) -> dict[str, str]:
 
 def absolute_url(url: str, base: str) -> str:
     return urljoin(base, (url or "").strip())
+
+
+class InvalidList(ValueError):
+    """A successful HTTP response was not a recognizable task list."""
+
+
+def validate_list(html: str, items: list, label: str) -> None:
+    """Never accept an unknown page as an authoritative empty list."""
+    if items:
+        return
+    soup = parse_html(html)
+    # 考试页面在列表之外预加载了验证码弹窗，即使该课程没有考试。
+    listing = soup.select_one(".task-list") or soup
+    text = re.sub(r"\s+", "", node_text(listing))
+    empty = re.search(
+        rf"(?:暂无|还没有|没有|未发布|无)(?:任何|相关|可用的|可参加的|已发布的|待完成的|新的|发布的|发布|布置的|布置)?{label}"
+        r"|暂无数据|暂无内容",
+        text,
+    )
+    if (not empty or re.search(r"异常|错误|加载失败|验证码|登录后", text)
+            or soup.select_one("li p.overHidden2, li[onclick*=goTask], [onclick*=goTest]")):
+        raise InvalidList(f"无法确认{label}列表为空")

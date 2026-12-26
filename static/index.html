@@ -178,10 +178,25 @@
       筛选
     </button>
   </div>
+  <div id="syncPanel" hidden role="status">
+    <div><span id="syncStage"></span><span id="syncCount"></span></div>
+    <div id="syncProgress" role="progressbar" aria-label="课程刷新进度"><span></span></div>
+  </div>
+  <dialog id="refreshReport" aria-labelledby="reportHeading">
+    <form method="dialog" class="modal-header">
+      <h2 id="reportHeading">刷新详情</h2>
+      <button class="btn-close" aria-label="关闭刷新详情">×</button>
+    </form>
+    <div class="modal-body">
+      <button class="btn btn-primary" id="retryFailed" hidden>仅重试失败项</button>
+      <div id="reportBody"></div>
+    </div>
+  </dialog>
   <div class="refresh-toast-viewport">
     <div id="refreshToast" class="refresh-toast" role="status"></div>
   </div>
   <script src="static/js/overview.js"></script>
+  <script src="static/js/refresh.js"></script>
   <script src="static/js/app.js"></script>
 </body>
 </html>

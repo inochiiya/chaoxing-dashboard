@@ -7,7 +7,7 @@ from datetime import datetime
 from io import StringIO
 
 from .auth import build_session
-from .common import absolute_url, fetch_course_encs, iter_list_pages, node_text, parse_html
+from .common import absolute_url, fetch_course_encs, iter_list_pages, node_text, parse_html, validate_list
 
 EXAM_LIST_URL = "https://mooc1.chaoxing.com/exam-ans/mooc2/exam/exam-list"
 
@@ -200,6 +200,7 @@ def fetch_exam(
         exams = {}
         for page, html in enumerate(iter_list_pages(session, EXAM_LIST_URL, params), start=1):
             items = _extract_exams(html, course, now)
+            validate_list(html, items, "考试")
             if page > 1 and (not exams or not items):
                 raise ValueError("学习通考试分页缺少可读取的记录")
             for item in items:

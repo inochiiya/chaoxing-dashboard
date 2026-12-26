@@ -1,0 +1,181 @@
+// Refresh progress and reports use the dashboard API only.
+let refreshToastTimer;
+let refreshing = false;
+
+function shortTime(value) {
+  return value ? value.replace("T", " ").slice(0, 19) : "暂无成功记录";
+}
+
+function staleNote(item) {
+  const row = state.meta?.sync?.find(r =>
+    String(r.courseId) === String(item.courseId) && String(r.classId) === String(item.classId));
+  const info = row?.[item.type];
+  if (!info || info.ok) return "";
+  return `<small class="stale-note">沿用缓存 · ${escapeHtml(shortTime(info.updatedAt))}</small>`;
+}
+
+function changeSummary(summary = {}) {
+  return [[summary.new, "新增"], [summary.deadline, "截止变化"], [summary.status, "状态变化"]]
+    .filter(([count]) => count).map(([count, label]) => `${label} ${count}`).join(" · ");
+}
+
+function changeRows(changes) {
+  return changes.map(event => {
+    const detail = event.before ? `${event.estimated ? "预计 " : ""}${event.before} → ${event.after}` : "";
+    return `<li>
+      <span class="change-tag change-${escapeHtml(event.type)}">${escapeHtml(event.label)}</span>
+      <div><b>${escapeHtml(event.title)}</b>
+        <small>${escapeHtml(event.course)} · ${event.kind === "exam" ? "考试" : "作业"}</small>
+        ${detail ? `<small>${escapeHtml(detail)}</small>` : ""}
+      </div>
+      <time>${escapeHtml(shortTime(event.at).slice(5, 16))}</time>
+    </li>`;
+  }).join("");
+}
+
+function recentChanges(meta) {
+  if (!meta?.changes?.length) return "";
+  return `<section class="panel recent-changes">
+    <h2>近期变化<button data-report="changes">查看全部（${meta.changes.length}）</button></h2>
+    <ul class="change-list">${changeRows(meta.changes.slice(0, 3))}</ul>
+  </section>`;
+}
+
+function showReport(section = "results") {
+  const meta = state.meta || {};
+  const dialog = $("#refreshReport");
+  const changes = meta.changes || [];
+  const rows = meta.sync || [];
+  const failed = rows.some(row => !row.homework.ok || !row.exam.ok);
+  const cell = info => `<td>
+    <b class="${info.ok ? "sync-ok" : "sync-failed"}">${info.ok ? "成功" : "失败"} · ${Number(info.count)} 项</b>
+    ${info.error ? `<small>${escapeHtml(info.error)}</small>` : ""}
+    <small>${escapeHtml(shortTime(info.updatedAt))}</small></td>`;
+  const report = rows.length ? `<p class="hint">时间为各项最后成功更新时间。失败项显示保留的任务数。</p>
+    ${failed ? '<p class="sync-failed">部分课程未能更新，统计可能包含旧数据。</p>' : ""}
+    <table><thead><tr><th>课程</th><th>作业</th><th>考试</th></tr></thead>
+    <tbody>${rows.map(row => `<tr><th scope="row">${escapeHtml(row.name)}</th>${cell(row.homework)}${cell(row.exam)}</tr>`).join("")}</tbody></table>`
+    : `<p>${escapeHtml(meta.errors?.join("；") || "下次刷新后可查看分课程结果。")}</p>`;
+  const history = `<p class="hint">按发现时间排序，最多保留最近 100 条。作业截止时间可能为估算值。</p>
+    <ul class="change-list">${changeRows(changes)}</ul>`;
+  $("#reportBody").innerHTML = `<p>${escapeHtml(shortTime(meta.coursesUpdatedAt))}
+    ${meta.elapsed != null ? ` · ${meta.retry ? "重试" : "刷新"}耗时 ${Number(meta.elapsed)} 秒` : ""}</p>
+    <p>${escapeHtml(changeSummary(meta.summary) || (rows.length ? "本次未检测到变化" : ""))}</p>
+    <div class="tabs">
+      <button class="tab ${section === "results" ? "active" : ""}" data-report="results">课程结果</button>
+      <button class="tab ${section === "changes" ? "active" : ""}" data-report="changes">变化记录</button>
+    </div>
+    ${section === "changes" ? (changes.length ? history : "暂无变化记录") : report}`;
+  $("#retryFailed").hidden = !failed || section !== "results";
+  $("#retryFailed").disabled = refreshing;
+  if (!dialog.open) dialog.showModal();
+  else dialog.querySelector(`[data-report="${section}"]`).focus({preventScroll: true});
+  dialog.scrollTop = 0;
+}
+
+function bindRefresh() {
+  $("#lastUpdate").addEventListener("click", () => showReport());
+  $("#btnRefresh").addEventListener("click", () => doRefresh());
+  $("#retryFailed").addEventListener("click", () => {
+    $("#refreshReport").close();
+    doRefresh(true);
+  });
+  document.addEventListener("click", event => {
+    const button = event.target.closest("[data-report]");
+    if (button) showReport(button.dataset.report);
+  });
+}
+
+function displayProgress({ stage, done, total, course }) {
+  const bar = $("#syncProgress");
+  if (total) {
+    bar.setAttribute("aria-valuenow", String(Math.floor(100 * done / total)));
+    bar.firstElementChild.style.transform = `scaleX(${done / total})`;
+  } else {
+    bar.removeAttribute("aria-valuenow");
+    bar.firstElementChild.style.transform = "scaleX(0)";
+  }
+  $("#syncStage").textContent = [stage, course].filter(Boolean).join(" · ");
+  $("#syncCount").textContent = total ? `${done} / ${total} 门 · ${Math.floor(100 * done / total)}%` : "准备中";
+}
+
+async function waitForRefresh(jobId) {
+  let failures = 0;
+  while (true) {
+    await new Promise(resolve => setTimeout(resolve, 650));
+    let progress;
+    try {
+      progress = await api(`${API_BASE}/refresh/status`, {cache: "no-store"});
+      failures = 0;
+    } catch (error) {
+      if (++failures >= 3) throw error;
+      continue;
+    }
+    if (progress.jobId !== jobId) throw new Error("刷新任务已切换或服务已重启，请重新加载页面");
+    displayProgress(progress);
+    if (!progress.running) return progress.result;
+  }
+}
+
+function showRefreshToast(res) {
+  const toast = $("#refreshToast");
+  const summary = changeSummary(res.summary);
+  toast.classList.toggle("partial", !!res.partial);
+  toast.innerHTML = `<b>${res.partial ? "部分课程未更新" : "✓ 更新完成"}</b>
+    ${summary ? `<span>${escapeHtml(summary)}</span>` : ""}
+    <button data-report="${res.partial || !summary ? "results" : "changes"}">查看详情</button>`;
+  toast.inert = false;
+  toast.classList.add("is-visible");
+  refreshToastTimer = setTimeout(() => {
+    toast.classList.remove("is-visible");
+    toast.inert = true;
+  }, summary || res.partial ? 6500 : 3500);
+}
+
+async function doRefresh(retry = false, activeJob = null) {
+  if (refreshing) return;
+  refreshing = true;
+  const btn = $("#btnRefresh");
+  const error = $("#refreshError");
+  const toast = $("#refreshToast");
+  clearTimeout(refreshToastTimer);
+  toast.classList.remove("is-visible");
+  toast.inert = true;
+  error.hidden = true;
+  btn.disabled = true;
+  $("#retryFailed").disabled = true;
+  btn.textContent = retry ? "重试中…" : "正在抓取…";
+  displayProgress({stage: "验证登录并读取课程"});
+  $("#syncPanel").hidden = false;
+  try {
+    let res = activeJob || await api(`${API_BASE}/refresh`, {
+      method: "POST", body: JSON.stringify({background: true, retry}),
+    });
+    if (res.jobId) res = await waitForRefresh(res.jobId);
+    if (!res.ok) {
+      error.hidden = false;
+      error.textContent = res.error || "刷新失败";
+      if (res.code === "LOGIN_REQUIRED" || res.loginValid === false) {
+        $("#refreshReport").close();
+        openSetup(error.textContent);
+      }
+      return;
+    }
+    const results = await Promise.allSettled([loadData("homework"), loadData("exam"), loadCourses(), loadMeta()]);
+    if (results.some(r => r.status === "rejected") || Object.keys(state.listErrors).length) {
+      state.pageError = "数据已抓取，部分页面信息加载失败";
+      updateAge();
+    } else {
+      showRefreshToast(res);
+    }
+  } catch (e) {
+    error.hidden = false;
+    error.textContent = "请求失败：" + e.message;
+  } finally {
+    refreshing = false;
+    $("#syncPanel").hidden = true;
+    btn.disabled = false;
+    btn.textContent = "刷新数据";
+    if ($("#refreshReport").open) showReport();
+  }
+}

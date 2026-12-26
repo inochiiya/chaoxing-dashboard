@@ -63,7 +63,7 @@ function taskRow({ item, end, status, upcoming }, now) {
     <span class="kind ${item.type}">${item.type === "homework" ? "作业" : upcoming ? "未开始" : "考试"}</span>
     <div><a href="${escapeHtml(safeTaskUrl(item.url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title)}</a>
       <small>${escapeHtml(item.courseName + deadline)}</small>
-      ${opening ? `<small>${escapeHtml(opening)}</small>` : ""}</div>
+      ${opening ? `<small>${escapeHtml(opening)}</small>` : ""}${staleNote(item)}</div>
     <span class="remaining ${remaining.cls}">${escapeHtml(remaining.text)}</span>
   </div>`;
 }
@@ -179,7 +179,7 @@ function renderOverview(container, now) {
   }
   const items = [...state.homework, ...state.exam];
   if (!items.length) {
-    container.innerHTML = '<div class="empty-state">暂无任务数据，请检查配置或点击「刷新数据」。</div>';
+    container.innerHTML = `<div class="empty-state">暂无任务数据，请检查配置或点击「刷新数据」。</div>${recentChanges(state.meta)}`;
     return;
   }
   const { counts, tasks, days, progress } = summarizeTasks(items, now);
@@ -190,16 +190,15 @@ function renderOverview(container, now) {
     return `<div class="exam-metric">${button}
       <button class="upcoming-link" data-scope="upcoming">未开始 ${counts.upcoming}</button></div>`;
   }).join("");
-  const warning = state.meta?.partial
-    ? '<div class="banner banner-warn">部分课程未能更新，统计可能包含旧数据。点击更新时间查看详情。</div>' : "";
-  const html = `${warning}<div class="metrics">${cards}</div>
+  const html = `<div class="metrics">${cards}</div>
     <div class="overview-grid">
       <section class="panel timeline">${timeline(tasks, now)}</section>
       <div class="insights">
         <section class="panel week-panel">${weekChart(days)}</section>
         <section class="panel progress">${courseProgress(progress, now)}</section>
       </div>
-    </div>`;
+    </div>
+    ${recentChanges(state.meta)}`;
   // 定时更新时保留折叠状态和键盘焦点。
   const expanded = new Map([...container.querySelectorAll("details")].map(d => [d.id, d.open]));
   const focus = document.activeElement;

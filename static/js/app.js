@@ -185,20 +185,22 @@ async function loadMeta() {
   state.meta = await api(`${API_BASE}/meta`);
   state.pageError = "";
   updateAge();
-  if (state.tab === "overview") render();
+  render();
 }
 
 function updateAge() {
   const meta = state.meta;
-  const ts = meta?.homeworkUpdatedAt || meta?.examUpdatedAt;
+  const ts = [meta?.homeworkUpdatedAt, meta?.examUpdatedAt].filter(Boolean).sort().pop();
   const button = $("#lastUpdate");
   const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(ts)) / 60000));
   const age = !Number.isFinite(minutes) ? "尚未抓取数据" : minutes < 1 ? "刚刚更新"
     : minutes < 60 ? `${minutes} 分钟前更新`
     : minutes < 1440 ? `${Math.floor(minutes / 60)} 小时前更新`
     : `${Math.floor(minutes / 1440)} 天前更新`;
-  const warning = meta?.partial ? "部分课程未更新" : minutes >= 720 ? "数据可能已过时" : "";
-  button.textContent = state.pageError || [age, warning].filter(Boolean).join(" · ");
+  const failures = meta?.sync?.filter(row => !row.homework.ok || !row.exam.ok).length;
+  const warning = failures ? `${failures} 门课有失败项 · 详情与重试` : "部分更新 · 查看详情";
+  button.classList.toggle("has-failures", !!meta?.partial);
+  button.textContent = state.pageError || (meta?.partial ? warning : age + (minutes >= 720 ? " · 数据可能已过时" : ""));
   button.title = [state.pageError, ts?.replace("T", " ").slice(0, 19), ...(meta?.errors || [])]
     .filter(Boolean).join("\n") || age;
 }
@@ -389,6 +391,7 @@ function render() {
               <a href="${escapeHtml(taskUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(it.title)}</a>
             </div>
             <div class="item-course">📖 ${courseLink ? `<a href="${escapeHtml(courseLink)}" target="_blank" rel="noopener noreferrer" title="打开学习通课程">${courseName}</a>` : courseName}</div>
+            ${staleNote(it)}
             <div class="item-time">
               <span class="remaining ${rem.cls}">${escapeHtml(rem.text)}</span>
               ${opening ? `<span class="deadline">${escapeHtml(opening)}</span>` : ""}
@@ -402,55 +405,6 @@ function render() {
     .join("");
   if (focused) {
     [...container.querySelectorAll("a")].find(a => a.href === focused)?.focus({ preventScroll: true });
-  }
-}
-
-// ---------- 刷新 ----------
-
-let refreshToastTimer;
-
-async function doRefresh() {
-  const btn = $("#btnRefresh");
-  const error = $("#refreshError");
-  error.hidden = true;
-  const toast = $("#refreshToast");
-  clearTimeout(refreshToastTimer);
-  toast.classList.remove("is-visible");
-  toast.textContent = "";
-  btn.disabled = true;
-  btn.textContent = "正在抓取…";
-
-  try {
-    const res = await api(`${API_BASE}/refresh`, { method: "POST" });
-    if (!res.ok) {
-      error.hidden = false;
-      error.textContent = res.error || "刷新失败";
-      if (res.code === "LOGIN_REQUIRED" || res.loginValid === false) openSetup(error.textContent);
-    } else {
-      if (res.errors && res.errors.length) {
-        alert("部分课程抓取失败：\n" + res.errors.join("\n"));
-      }
-      const results = await Promise.allSettled([
-        loadData("homework"),
-        loadData("exam"),
-        loadCourses(),
-        loadMeta(),
-      ]);
-      if (results.some((result) => result.status === "rejected") || Object.keys(state.listErrors).length) {
-        state.pageError = "数据已抓取，部分页面信息加载失败";
-        updateAge();
-      } else if (!res.partial && !res.errors?.length) {
-        toast.textContent = "✓ 更新完成";
-        toast.classList.add("is-visible");
-        refreshToastTimer = setTimeout(() => toast.classList.remove("is-visible"), 3000);
-      }
-    }
-  } catch (e) {
-    error.hidden = false;
-    error.textContent = "请求失败：" + e.message;
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "刷新数据";
   }
 }
 
@@ -600,7 +554,7 @@ function resetFilters(quick = "") {
 function selectTab(tab) {
   state.tab = tab;
   state.scope = "";
-  document.querySelectorAll(".tab").forEach(button => {
+  document.querySelectorAll("[data-tab]").forEach(button => {
     const active = button.dataset.tab === tab;
     button.classList.toggle("active", active);
     button.setAttribute("aria-pressed", String(active));
@@ -613,8 +567,8 @@ function selectTab(tab) {
 function bindEvents() {
   bindFloatingFilters();
   $("#btnTheme").addEventListener("click", toggleTheme);
-  $("#lastUpdate").addEventListener("click", e => alert(e.currentTarget.title));
-  document.querySelectorAll(".tab").forEach(tab => {
+  bindRefresh();
+  document.querySelectorAll("[data-tab]").forEach(tab => {
     tab.addEventListener("click", () => selectTab(tab.dataset.tab));
   });
   $(".quick").addEventListener("click", e => {
@@ -626,7 +580,7 @@ function bindEvents() {
   });
   $("#listContainer").addEventListener("click", handleOverviewClick);
 
-  $("#btnRefresh").addEventListener("click", doRefresh);
+
   $("#btnGoSetup").addEventListener("click", () => openSetup());
   $("#btnSettings").addEventListener("click", () => openSetup());
   document.addEventListener("keydown", event => {
@@ -701,6 +655,12 @@ async function init() {
     loadMeta(),
   ]);
   refreshButton.disabled = false;
+  try {
+    const job = await api(`${API_BASE}/refresh/status`, {cache: "no-store"});
+    if (job.running && !refreshing) doRefresh(false, job);
+  } catch {
+    // 进度暂不可用时，仍允许查看缓存和手动刷新。
+  }
   if (results.some((result) => result.status === "rejected")) {
     state.pageError = "部分页面信息加载失败";
     updateAge();

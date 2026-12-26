@@ -1,4 +1,6 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, patch
 
 import app as dashboard
@@ -8,6 +10,11 @@ class AppTests(unittest.TestCase):
     def setUp(self):
         dashboard.app.config["TESTING"] = True
         self.client = dashboard.app.test_client()
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        data_dir = patch.object(dashboard, "DATA_DIR", Path(temp.name))
+        data_dir.start()
+        self.addCleanup(data_dir.stop)
         self.proxy_headers = {"X-Inochi-Chaoxing-Proxy-Token": "a" * 64}
         token_patch = patch("app.PROXY_TOKEN_FILE")
         self.token_file = token_patch.start()

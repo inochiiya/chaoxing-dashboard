@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import webbrowser
+import uuid
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -16,7 +17,8 @@ from pathlib import Path
 from flask import Flask, jsonify, request, send_from_directory
 
 from crawler.auth import LoginRequired, build_session, load_config, save_config, verify_login
-from crawler.common import fetch_course_encs
+from crawler.common import InvalidList, fetch_course_encs
+from changes import LABELS, compare_tasks, course_key as _course_key
 from crawler.courses import fetch_courses
 from crawler.exam import fetch_exam
 from crawler.homework import fetch_homework
@@ -196,10 +198,6 @@ def _save_cache(name: str, data) -> None:
             temp_path.unlink()
 
 
-def _course_key(item: dict) -> tuple[str, str]:
-    return str(item.get("courseId", "")), str(item.get("classId", ""))
-
-
 def _merge_course_items(
     items: list[dict],
     course: dict,
@@ -297,79 +295,184 @@ def api_exam():
     return jsonify(_load_cache("exam").get("items", []))
 
 
-@app.route("/api/refresh", methods=["POST"])
-def api_refresh():
-    """Refresh all active courses, retaining old data for failed courses."""
-    if not _REFRESH_LOCK.acquire(blocking=False):
-        return jsonify({"ok": False, "error": "已有刷新任务正在执行，请稍后再试"}), 409
+_PROGRESS_LOCK = threading.Lock()
+_progress = {"running": False, "jobId": None}
 
-    session = build_session()
+
+def _publish(**fields):
+    with _PROGRESS_LOCK:
+        _progress.update(fields)
+
+
+@app.get("/api/refresh/status")
+def refresh_status():
+    with _PROGRESS_LOCK:
+        return jsonify(dict(_progress))
+
+
+def _sync_course(session, course, kinds, caches, row, changes, baseline):
+    name = course.get("name", "")
+    _publish(course=name, stage="读取课程")
     try:
-        courses, failure = _course_access(session)
-        if failure:
-            return failure
+        encs = fetch_course_encs(session, course)
+    except LoginRequired:
+        raise
+    except Exception:
+        encs = None
 
-        active_keys = {_course_key(course) for course in courses}
-        old_homework = _load_cache("homework").get("items", [])
-        old_exam = _load_cache("exam").get("items", [])
-        homework_items = [item for item in old_homework if _course_key(item) in active_keys]
-        exam_items = [item for item in old_exam if _course_key(item) in active_keys]
-        errors = []
-
-        for course in courses:
+    for kind in kinds:
+        _publish(stage="获取" + LABELS[kind])
+        cache = caches[kind]
+        key = _course_key(course)
+        previous = [item for item in cache["items"] if _course_key(item) == key]
+        last = row.get(kind, {})
+        reason = ""
+        token = (encs or {}).get("work" if kind == "homework" else "exam")
+        if not token:
+            reason = "无法读取课程信息" if encs is None else "缺少访问参数"
+        else:
             try:
-                encs = fetch_course_encs(session, course)
+                if kind == "homework":
+                    items = fetch_homework(course, session=session, work_enc=token)
+                else:
+                    items = fetch_exam(course, session=session, exam_enc=token)
             except LoginRequired:
                 raise
-            except Exception as error:  # noqa: BLE001
-                errors.append(f"课程[{course.get('name')}]上下文: {error}")
-                time.sleep(0.3)
-                continue
+            except InvalidList:
+                reason = "列表结构异常，无法确认任务数量"
+            except Exception as exc:
+                app.logger.warning("Refresh %s failed (%s)", kind, type(exc).__name__)
+                reason = "请求或解析失败，请稍后重试"
+        if reason:
+            row[kind] = dict(ok=False, error=reason, count=len(previous),
+                             updatedAt=last.get("updatedAt"), initialized=last.get("initialized", False))
+            continue
+        stamp = datetime.now().isoformat(timespec="seconds")
+        if last.get("initialized") or (baseline and not last):
+            changes.extend(compare_tasks(kind, previous, items, course, stamp))
+        cache["items"] = _merge_course_items(cache["items"], course, items)
+        row[kind] = dict(ok=True, updatedAt=stamp, count=len(items), initialized=True)
 
-            if not encs["work"]:
-                errors.append(f"作业[{course.get('name')}]: 未找到 workEnc，已保留旧数据")
-            else:
-                try:
-                    items = fetch_homework(course, session=session, work_enc=encs["work"])
-                    homework_items = _merge_course_items(homework_items, course, items)
-                except LoginRequired:
-                    raise
-                except Exception as error:  # noqa: BLE001
-                    errors.append(f"作业[{course.get('name')}]: {error}")
 
-            if not encs["exam"]:
-                errors.append(f"考试[{course.get('name')}]: 未找到 examEnc，已保留旧数据")
-            else:
-                try:
-                    items = fetch_exam(course, session=session, exam_enc=encs["exam"])
-                    exam_items = _merge_course_items(exam_items, course, items)
-                except LoginRequired:
-                    raise
-                except Exception as error:  # noqa: BLE001
-                    errors.append(f"考试[{course.get('name')}]: {error}")
+def _refresh_data(session, retry):
+    started = time.monotonic()
+    courses, failure = _course_access(session)
+    if failure:
+        response, status = failure
+        return response.get_json(), status
 
+    courses = list(courses)
+    saved = _load_cache("courses")
+    caches = {kind: _load_cache(kind) for kind in LABELS}
+    previous_rows = {_course_key(row): row for row in saved.get("sync", [])}
+    active = {_course_key(course): course for course in courses}
+    old_keys = {_course_key(course) for course in saved.get("courses", [])}
+    # A truncated course list must not silently discard cached classes.
+    missing = old_keys - active.keys()
+    if missing and not old_keys.intersection(active):
+        return dict(ok=False, code="COURSES_MISSING",
+                    error=f"正在学课程列表缺少原有的 {len(missing)} 门课程，已保留缓存。请核对课程或账号后重新刷新。"), 502
+    for cache in caches.values():
+        cache.setdefault("items", [])
+    for course in saved.get("courses", []):
+        key = _course_key(course)
+        if key not in missing:
+            continue
+        row = previous_rows.setdefault(key, dict(courseId=key[0], classId=key[1], name=course.get("name", "")))
+        for kind, cache in caches.items():
+            last = row.get(kind, {})
+            count = sum(_course_key(item) == key for item in cache["items"])
+            row[kind] = dict(ok=False, error="未在正在学列表中找到该课", count=count,
+                             initialized=last.get("initialized", True),
+                             updatedAt=last.get("updatedAt", cache.get("updatedAt")))
+        if not retry:
+            courses.append(course)
+    plan = []
+    for key, course in active.items():
+        row = previous_rows.get(key, {})
+        kinds = [kind for kind in LABELS if not retry or row.get(kind, {}).get("ok") is False]
+        if kinds:
+            plan.append((course, kinds))
+    if not plan:
+        reason = "未在正在学列表中找到原课程，已保留缓存。" if missing else "没有可重试的失败项，请刷新全部数据。"
+        return dict(ok=False, error=reason), 400
+
+    changes = []
+    _publish(total=len(plan))
+    for index, (course, kinds) in enumerate(plan):
+        key = _course_key(course)
+        row = previous_rows.setdefault(key, dict(courseId=key[0], classId=key[1]))
+        row["name"] = course.get("name", "")
+        for kind in kinds:
+            cache = caches[kind]
+            if kind not in row and key in old_keys and cache.get("updatedAt"):
+                row[kind] = dict(initialized=True, updatedAt=None if cache.get("partial") else cache["updatedAt"])
+        _sync_course(session, course, kinds, caches, row, changes, bool(saved.get("updatedAt")))
+        _publish(done=index + 1)
+        if index + 1 < len(plan):
             time.sleep(0.3)
 
-        updated_at = datetime.now().isoformat()
-        metadata = {"updatedAt": updated_at, "partial": bool(errors), "errors": errors}
-        _save_cache("courses", {"courses": courses, **metadata})
-        _save_cache("homework", {"items": homework_items, **metadata})
-        _save_cache("exam", {"items": exam_items, **metadata})
+    _publish(stage="保存结果", course="")
+    rows = list(previous_rows.values())
+    errors = [f"{row['name']} · {label}：{row[kind]['error']}"
+              for row in rows for kind, label in LABELS.items() if row.get(kind, {}).get("error")]
+    timestamp = datetime.now().isoformat()
+    elapsed = round(time.monotonic() - started, 1)
+    summary = {group: sum(event["type"] == group for event in changes)
+               for group in ("new", "status", "deadline")}
+    report = dict(sync=rows, elapsed=elapsed, retry=retry, summary=summary,
+                  changes=(changes[::-1] + saved.get("changes", []))[:100])
+    metadata = dict(updatedAt=timestamp, partial=bool(errors), errors=errors)
+    for kind, cache in caches.items():
+        success_times = [row[kind]["updatedAt"] for row in rows if row[kind].get("updatedAt")]
+        last_success = max(success_times, default=cache.get("updatedAt"))
+        _save_cache(kind, dict(items=cache["items"], partial=bool(errors), errors=errors, updatedAt=last_success))
+    _save_cache("courses", dict(courses=saved["courses"] if retry else courses, **metadata, **report))
+    return dict(ok=True, courseCount=len(plan), homeworkCount=len(caches["homework"]["items"]),
+                examCount=len(caches["exam"]["items"]), summary=summary, **metadata), 200
 
-        return jsonify(
-            {
-                "ok": True,
-                "partial": bool(errors),
-                "courseCount": len(courses),
-                "homeworkCount": len(homework_items),
-                "examCount": len(exam_items),
-                "errors": errors,
-                "updatedAt": updated_at,
-            }
-        )
+
+def _run_refresh(retry):
+    result, status = dict(ok=False, error="刷新失败，请检查服务和本地存储后重试。"), 500
+    try:
+        with app.app_context():
+            session = build_session()
+            try:
+                result, status = _refresh_data(session, retry)
+            finally:
+                session.close()
+    except LoginRequired:
+        result, status = dict(ok=False, code="LOGIN_REQUIRED", loginValid=False,
+                              error="学习通登录态已失效或不完整，请重新登录学习通并更新 Cookie。"), 401
+    except Exception as exc:
+        app.logger.error("Refresh failed (%s)", type(exc).__name__)
     finally:
-        session.close()
+        _publish(running=False, result=result, stage="完成" if result["ok"] else "失败", course="")
         _REFRESH_LOCK.release()
+    return result, status
+
+
+@app.post("/api/refresh")
+def api_refresh():
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify(ok=False, error="刷新参数无效"), 400
+    retry = data.get("retry") is True
+    if not _REFRESH_LOCK.acquire(blocking=False):
+        return jsonify(ok=False, error="已有刷新任务正在执行，请稍后再试"), 409
+    job_id = uuid.uuid4().hex
+    _publish(jobId=job_id, running=True, stage="验证登录并读取课程", done=0, total=0, course="", result=None)
+    if data.get("background") is True:
+        try:
+            threading.Thread(target=_run_refresh, args=(retry,), daemon=True).start()
+        except RuntimeError:
+            _publish(running=False, result=dict(ok=False, error="无法启动刷新任务"))
+            _REFRESH_LOCK.release()
+            return jsonify(ok=False, error="无法启动刷新任务"), 503
+        return jsonify(ok=True, jobId=job_id), 202
+    # Preserve synchronous clients.
+    result, status = _run_refresh(retry)
+    return jsonify(result), status
 
 
 @app.route("/api/meta", methods=["GET"])
@@ -382,12 +485,17 @@ def api_meta():
             "errors": cache.get("errors", []),
         }
 
-    courses = metadata("courses")
+    courses = _load_cache("courses")
     homework = metadata("homework")
     exam = metadata("exam")
     return jsonify(
         {
-            "coursesUpdatedAt": courses["updatedAt"],
+            "coursesUpdatedAt": courses.get("updatedAt"),
+            "sync": courses.get("sync", []),
+            "changes": courses.get("changes", []),
+            "summary": courses.get("summary", {}),
+            "retry": courses.get("retry", False),
+            "elapsed": courses.get("elapsed"),
             "homeworkUpdatedAt": homework["updatedAt"],
             "examUpdatedAt": exam["updatedAt"],
             "partial": homework["partial"] or exam["partial"],
