@@ -19,7 +19,7 @@ from flask import Flask, jsonify, request, send_from_directory
 
 from requests import HTTPError, RequestException
 
-from . import refresh_guard
+from . import course_scope, refresh_guard
 from .settings import ROOT, load_settings
 from .updates import VERSION, REPO_URL, check_release
 from .crawler.auth import AccessBlocked, LoginRequired, build_session, load_config, save_config, verify_login
@@ -275,7 +275,7 @@ def _course_access(session):
                               error="无法读取学习通课程列表，请检查网络或稍后重试。"), 502)
     if not courses:
         return None, (jsonify(ok=False, code="COURSE_EMPTY",
-                              error="未读取到正在学的课程，请检查学习通课程列表。"), 502)
+                              error="未读取到学习通「课程」页根目录的课程。若已把课程全部移到文件夹，请将需要刷新的课程移回根目录。已有缓存已保留。"), 502)
     return courses, None
 
 
@@ -360,19 +360,94 @@ def api_auth_status():
     return _validate_account()
 
 
+def _read_course_scope(saved=None):
+    path = _cache_path("course_scope")
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        cached = _load_cache("courses") if saved is None else saved
+        return dict(revision=None, courses=course_scope.from_cache(cached))
+
+
+def _save_course_scope(courses):
+    _save_cache("course_scope", dict(revision=uuid.uuid4().hex, courses=courses))
+
+
+def _visible_items(items, scope=None):
+    scope = _read_course_scope() if scope is None else scope
+    if scope["revision"] is None:
+        return items  # Existing installations keep their original view until the first refresh.
+    return [item for item in items if course_scope.visible(scope["courses"], item)]
+
+
 @app.route("/api/courses", methods=["GET"])
 def api_courses():
-    return jsonify(_load_cache("courses").get("courses", []))
+    scope = _read_course_scope()
+    return jsonify([item for item in scope["courses"].values() if item["listed"] and item["included"]])
+
+
+@app.get("/api/courses/manage")
+def managed_courses():
+    scope = _read_course_scope()
+    with _PROGRESS_LOCK:
+        running = _progress["running"]
+    return jsonify(revision=scope["revision"], courses=_course_choices(scope["courses"]),
+                   running=running)
+
+
+def _course_choices(courses):
+    rows = course_scope.public_courses(courses)
+    _add_cached_pending_counts(rows)
+    return rows
+
+
+def _add_cached_pending_counts(rows):
+    pending = {}
+    for kind in LABELS:
+        for item in _load_cache(kind).get("items", []):
+            if item.get("status") in ("待交", "待考", "未开始"):
+                key = course_scope.course_id(item)
+                pending[key] = pending.get(key, 0) + 1
+    for row in rows:
+        row["cachedPending"] = pending.get(row["key"], 0)
+
+
+def _selected_course_keys(data):
+    keys = data.get("selected")
+    if not isinstance(keys, list) or any(not isinstance(key, str) for key in keys):
+        return None
+    return set(keys)
+
+
+@app.post("/api/courses/manage")
+def save_managed_courses():
+    data = request.get_json(silent=True)
+    selected = _selected_course_keys(data) if isinstance(data, dict) else None
+    if selected is None or "revision" not in data:
+        return jsonify(ok=False, error="课程选择参数无效。"), 400
+    if not _REFRESH_LOCK.acquire(blocking=False):
+        return jsonify(ok=False, error="刷新进行中，请等待刷新结束后再管理课程。"), 409
+    try:
+        scope = _read_course_scope()
+        courses = scope["courses"]
+        if scope["revision"] != data["revision"] or not selected <= courses.keys():
+            return jsonify(ok=False, error="课程名单已更新，请重新打开课程管理。"), 409
+        course_scope.apply_selection(courses, (), selected, replace=True)
+        _save_course_scope(courses)
+        return jsonify(ok=True)
+    finally:
+        _REFRESH_LOCK.release()
 
 
 @app.route("/api/homework", methods=["GET"])
 def api_homework():
-    return jsonify(_load_cache("homework").get("items", []))
+    return jsonify(_visible_items(_load_cache("homework").get("items", [])))
 
 
 @app.route("/api/exam", methods=["GET"])
 def api_exam():
-    return jsonify(_load_cache("exam").get("items", []))
+    return jsonify(_visible_items(_load_cache("exam").get("items", [])))
+
 
 
 _PROGRESS_LOCK = threading.Lock()
@@ -382,6 +457,51 @@ _progress = {"running": False, "jobId": None}
 def _publish(**fields):
     with _PROGRESS_LOCK:
         _progress.update(fields)
+
+
+_COURSE_CHOICE_TIMEOUT = 600
+_choice_condition = threading.Condition(_PROGRESS_LOCK)
+_course_choice = None
+
+
+def _wait_for_course_selection(info):
+    """Keep the current session and roster while the browser chooses courses."""
+    global _course_choice
+    with _choice_condition:
+        _course_choice = {"decision": None}
+        _progress.update(selection=info, stage="等待选择课程")
+        try:
+            _choice_condition.wait_for(lambda: _course_choice["decision"] is not None,
+                                       timeout=_COURSE_CHOICE_TIMEOUT)
+            return _course_choice["decision"]
+        finally:
+            _progress.update(selection=None)
+            _course_choice = None
+
+
+@app.post("/api/refresh/selection")
+def choose_refresh_courses():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(ok=False, error="课程选择参数无效。"), 400
+    mode = data.get("mode")
+    selected = set() if mode == "cancel" else _selected_course_keys(data)
+    if mode not in ("add", "replace", "cancel") or selected is None:
+        return jsonify(ok=False, error="课程选择参数无效。"), 400
+    with _choice_condition:
+        info = _progress.get("selection")
+        if (not info or not _course_choice or data.get("jobId") != _progress["jobId"]
+                or _course_choice["decision"] is not None):
+            return jsonify(ok=False, error="本轮选择已结束，可能已在另一台设备确认。"), 409
+        allowed = {course["key"] for course in info["courses"] if course["listed"]}
+        if mode == "add":
+            allowed = set(info["newKeys"])
+        if not selected <= allowed:
+            return jsonify(ok=False, error="选择包含当前名单以外的课程。"), 400
+        _course_choice["decision"] = (mode, selected)
+        _choice_condition.notify_all()
+    return jsonify(ok=True)
+
 
 
 @app.get("/api/refresh/status")
@@ -464,39 +584,39 @@ def _sync_course(session, course, kinds, caches, row, changes, baseline):
         row[kind] = dict(ok=True, updatedAt=stamp, count=len(items), initialized=True)
 
 
-def _refresh_data(session, retry):
+def _refresh_data(session, retry, background=False):
     started = time.monotonic()
     courses, failure = _course_access(session)
     if failure:
         response, status = failure
         return response.get_json(), status
 
-    courses = list(courses)
     saved = _load_cache("courses")
+    saved_scope = _read_course_scope(saved)
+    previous = saved_scope["courses"]
+    scope = course_scope.reconcile(previous, courses)
+    moved_out = sum(item["listed"] and not scope[key]["listed"] for key, item in previous.items())
+    choice = course_scope.selection(previous, scope)
+    if choice:
+        if not background:
+            return dict(ok=False, code="SELECTION_REQUIRED", error="发现待选择的课程，请从网页发起后台刷新。"), 409
+        _add_cached_pending_counts(choice["courses"])
+        decision = _wait_for_course_selection(choice)
+        if decision is None or decision[0] == "cancel":
+            return dict(ok=False, code="SELECTION_CANCELLED", error="本轮课程选择已取消或超时。"), 409
+        mode, selected = decision
+        course_scope.apply_selection(scope, choice["newKeys"], selected, replace=mode == "replace")
+        # The approved scope may include courses that have never been fetched.
+        retry = False
+    if scope != previous or saved_scope["revision"] is None:
+        _save_course_scope(scope)
+
     caches = {kind: _load_cache(kind) for kind in LABELS}
-    previous_rows = {_course_key(row): row for row in saved.get("sync", [])}
-    active = {_course_key(course): course for course in courses}
-    old_keys = {_course_key(course) for course in saved.get("courses", [])}
-    # A truncated course list must not silently discard cached classes.
-    missing = old_keys - active.keys()
-    if missing and not old_keys.intersection(active):
-        return dict(ok=False, code="COURSES_MISSING",
-                    error=f"正在学课程列表缺少原有的 {len(missing)} 门课程，已保留缓存。请核对课程或账号后重新刷新。"), 502
     for cache in caches.values():
         cache.setdefault("items", [])
-    for course in saved.get("courses", []):
-        key = _course_key(course)
-        if key not in missing:
-            continue
-        row = previous_rows.setdefault(key, dict(courseId=key[0], classId=key[1], name=course.get("name", "")))
-        for kind, cache in caches.items():
-            last = row.get(kind, {})
-            count = sum(_course_key(item) == key for item in cache["items"])
-            row[kind] = dict(ok=False, error="未在正在学列表中找到该课", count=count,
-                             initialized=last.get("initialized", True),
-                             updatedAt=last.get("updatedAt", cache.get("updatedAt")))
-        if not retry:
-            courses.append(course)
+    previous_rows = {_course_key(row): row for row in saved.get("sync", [])}
+    active = {_course_key(course): course for course in courses if course_scope.visible(scope, course)}
+    old_keys = {_course_key(course) for course in saved.get("courses", [])}
     plan = []
     for key, course in active.items():
         row = previous_rows.get(key, {})
@@ -504,8 +624,10 @@ def _refresh_data(session, retry):
         if kinds:
             plan.append((course, kinds))
     if not plan:
-        reason = "未在正在学列表中找到原课程，已保留缓存。" if missing else "没有可重试的失败项，请刷新全部数据。"
-        return dict(ok=False, error=reason), 400
+        if not active and not retry:
+            return dict(ok=True, code="NO_INCLUDED_COURSES", movedOutCount=moved_out, summary={}), 200
+        return dict(ok=False, code="NO_RETRY_ITEMS", movedOutCount=moved_out,
+                    error="当前纳入看板的根目录课程没有可重试的失败项。"), 400
 
     changes = []
     _publish(total=len(plan))
@@ -525,7 +647,8 @@ def _refresh_data(session, retry):
     _publish(stage="保存结果", course="")
     rows = list(previous_rows.values())
     errors = [f"{row['name']} · {label}：{row[kind]['error']}"
-              for row in rows for kind, label in LABELS.items() if row.get(kind, {}).get("error")]
+              for row in rows for kind, label in LABELS.items()
+              if _course_key(row) in active and row.get(kind, {}).get("error")]
     timestamp = datetime.now().isoformat()
     elapsed = round(time.monotonic() - started, 1)
     summary = {group: sum(event["type"] == group for event in changes)
@@ -538,12 +661,12 @@ def _refresh_data(session, retry):
         success_times = [row[kind]["updatedAt"] for row in rows if row[kind].get("updatedAt")]
         last_success = max(success_times, default=cache.get("updatedAt"))
         _save_cache(kind, dict(items=cache["items"], partial=bool(errors), errors=errors, updatedAt=last_success))
-    _save_cache("courses", dict(courses=saved["courses"] if retry else courses, **metadata, **report))
+    _save_cache("courses", dict(courses=list(scope.values()), **metadata, **report))
     return dict(ok=True, courseCount=len(plan), homeworkCount=len(caches["homework"]["items"]),
-                examCount=len(caches["exam"]["items"]), summary=summary, **metadata), 200
+                examCount=len(caches["exam"]["items"]), movedOutCount=moved_out, summary=summary, **metadata), 200
 
 
-def _run_refresh(retry, started):
+def _run_refresh(retry, started, background=False):
     result, status = dict(ok=False, code="FAILED", error="刷新失败，请检查服务和本地存储后重试。"), 500
     retry_after = 0
     session = None
@@ -551,7 +674,7 @@ def _run_refresh(retry, started):
         with app.app_context():
             session = build_session()
             try:
-                result, status = _refresh_data(session, retry)
+                result, status = _refresh_data(session, retry, background)
             finally:
                 session.close()
     except AccessBlocked as exc:
@@ -605,18 +728,19 @@ def api_refresh():
         if rejection:
             return _refusal(state, rejection, retry)
         if retry and not any(row.get(kind, {}).get("ok") is False
-                             for row in _load_cache("courses").get("sync", []) for kind in LABELS):
-            return jsonify(ok=False, error="没有可重试的失败项，请刷新全部数据。"), 400
+                             for row in _visible_items(_load_cache("courses").get("sync", [])) for kind in LABELS):
+            return jsonify(ok=False, code="NO_RETRY_ITEMS",
+                           error="当前纳入看板的根目录课程没有可重试的失败项。"), 400
         started = refresh_guard.now()
         try:
             _store_guard(refresh_guard.begin(state, started, retry))
         except OSError:
             return jsonify(ok=False, code="STATE_ERROR", error=refresh_guard.MESSAGES["STATE_ERROR"]), 503
         job_id = uuid.uuid4().hex
-        _publish(jobId=job_id, running=True, stage="验证登录并读取课程", done=0, total=0, course="", result=None)
+        _publish(jobId=job_id, running=True, stage="验证登录并读取课程", done=0, total=0, course="", result=None, selection=None)
         if data.get("background") is True:
             try:
-                threading.Thread(target=_run_refresh, args=(retry, started), daemon=True).start()
+                threading.Thread(target=_run_refresh, args=(retry, started, True), daemon=True).start()
             except RuntimeError:
                 _publish(running=False, result=dict(ok=False, error="无法启动刷新任务"))
                 return jsonify(ok=False, error="无法启动刷新任务"), 503
@@ -637,31 +761,42 @@ def api_refresh():
 
 @app.route("/api/meta", methods=["GET"])
 def api_meta():
-    def metadata(name: str) -> dict:
-        cache = _load_cache(name)
-        return {
-            "updatedAt": cache.get("updatedAt"),
-            "partial": bool(cache.get("partial")),
-            "errors": cache.get("errors", []),
-        }
-
     courses = _load_cache("courses")
-    homework = metadata("homework")
-    exam = metadata("exam")
+    scope = _read_course_scope(courses)
+    rows = _visible_items(courses.get("sync", []), scope)
+    changes = courses.get("changes", [])
+    if scope["revision"] is not None:
+        visible_courses = [item for item in scope["courses"].values() if item["included"] and item["listed"]]
+        names = {item.get("name") for item in visible_courses}
+        changes = [event for event in changes if (
+            course_scope.visible(scope["courses"], event)
+            if "courseId" in event and "classId" in event else event.get("course") in names
+        )]
+    errors = [f"{row['name']} · {label}：{row[kind]['error']}"
+              for row in rows for kind, label in LABELS.items() if row.get(kind, {}).get("error")]
+    success = {
+        kind: max((row[kind]["updatedAt"] for row in rows
+                   if row.get(kind, {}).get("updatedAt")), default=None)
+        for kind in LABELS
+    }
+    if scope["revision"] is None:
+        for kind in LABELS:
+            success[kind] = success[kind] or _load_cache(kind).get("updatedAt")
     return jsonify(
         {
             "guard": _guard_state(),
             "requestCount": courses.get("requestCount"),
             "coursesUpdatedAt": courses.get("updatedAt"),
-            "sync": courses.get("sync", []),
-            "changes": courses.get("changes", []),
+            "removedCourseCount": sum(not item["listed"] for item in scope["courses"].values()),
+            "sync": rows,
+            "changes": changes,
             "summary": courses.get("summary", {}),
             "retry": courses.get("retry", False),
             "elapsed": courses.get("elapsed"),
-            "homeworkUpdatedAt": homework["updatedAt"],
-            "examUpdatedAt": exam["updatedAt"],
-            "partial": homework["partial"] or exam["partial"],
-            "errors": list(dict.fromkeys(homework["errors"] + exam["errors"])),
+            "homeworkUpdatedAt": success["homework"],
+            "examUpdatedAt": success["exam"],
+            "partial": bool(errors),
+            "errors": errors,
         }
     )
 

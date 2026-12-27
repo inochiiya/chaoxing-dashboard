@@ -70,6 +70,7 @@ class RefreshTests(unittest.TestCase):
             setting.start()
             self.addCleanup(setting.stop)
         self.client = app.app.test_client()
+        app._save_course_scope({app.course_scope.course_id(COURSE): dict(COURSE, listed=True, included=True)})
         # These history tests represent user actions spaced more than a minute apart.
         clock = patch("backend.refresh_guard.now", return_value=1_800_000_000)
         self.clock = clock.start()
@@ -158,16 +159,20 @@ class RefreshTests(unittest.TestCase):
     def test_dropped_course_retains_data_without_blocking_others(self):
         other = dict(COURSE, courseId="99", name="第二门课")
         app.fetch_courses.return_value = [COURSE, other]
+        app._save_course_scope({app.course_scope.course_id(c): dict(c, listed=True, included=True)
+                                for c in [COURSE, other]})
         app.fetch_homework.side_effect = lambda c, **kw: [dict(TASK, courseId=c["courseId"])]
         with patch("backend.app.time.sleep"):
             self.refresh()
         app.fetch_courses.return_value = [COURSE]
         app.fetch_homework.side_effect = None
         app.fetch_homework.return_value = [dict(TASK, status="已交")]
-        self.assertTrue(self.refresh().get_json()["partial"])
+        self.assertFalse(self.refresh().get_json()["partial"])
         self.assertEqual(self.meta()["summary"]["status"], 1)
-        self.assertEqual(len(self.client.get("/api/homework").get_json()), 2)
-        self.assertFalse(self.meta()["sync"][1]["exam"]["ok"])
+        self.assertEqual(len(self.client.get("/api/homework").get_json()), 1)
+        self.assertEqual(len(app._load_cache("homework")["items"]), 2)
+        self.assertEqual(len(self.meta()["sync"]), 1)
+        self.assertFalse(app._read_course_scope()["courses"]["99:2"]["listed"])
 
     def test_failed_first_refresh_does_not_announce_existing_tasks(self):
         app.fetch_exam.side_effect = InvalidList()

@@ -38,7 +38,7 @@ def finish(started, result, count, retry=False, retry_after=0):
         code = result.get("code", "FAILED")
     if code == "RATE_LIMITED":
         delay = max(LIMIT_DELAY, retry_after)
-    elif code in MANUAL_CODES or code == "NETWORK_ERROR":
+    elif code in MANUAL_CODES or code in {"NETWORK_ERROR", "SELECTION_CANCELLED", "SELECTION_REQUIRED"}:
         delay = max(NETWORK_DELAY, retry_after)
     elif code == "LOGIN_REQUIRED":
         delay = 0  # The existing Cookie replacement flow can proceed immediately.

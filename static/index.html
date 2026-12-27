@@ -125,6 +125,10 @@
     </div>
 
     <div id="refreshError" role="alert" hidden></div>
+    <aside id="courseRefreshNotice" class="banner banner-info" aria-label="课程刷新提示" hidden>
+      <span id="courseRefreshNoticeText" role="status"></span>
+      <button type="button" class="btn btn-small" data-course-management>查看课程管理</button>
+    </aside>
     <!-- 列表区 -->
     <div id="listContainer" class="list-container">
       <div class="empty-state">加载中…</div>
@@ -139,8 +143,10 @@
           <p>可能原因：① 该课程确实没有发布作业或考试；② 登录态已经失效；③ 学习通页面结构或接口临时发生变化。请先更新 Cookie 并重新刷新。</p>
         </details>
         <details>
-          <summary>需要手动配置 enc 参数吗？</summary>
-          <p>不需要。程序会在每次刷新时从课程中间页自动读取作业和考试所需的 enc 参数。</p>
+          <summary>换学期后怎样导入新课？移到文件夹的旧课去哪了？</summary>
+          <p>看板只读取学习通官网「课程」页的根目录。把旧课移到任意课程文件夹后，看板下次读到新名单会跳过这些课，保留已有缓存。刷新后勾选新发现的课程，或在设置里选择「切换本期课程」批量调整范围。</p>
+          <p>要恢复手动忽略的课，可在课程管理中重新勾选。若课程已移到官网文件夹，还需要先移回学习通「课程」页根目录，再刷新。</p>
+          <button type="button" class="btn btn-ghost btn-small" data-course-management>打开课程管理</button>
         </details>
         <details>
           <summary>如何更新 Cookie？</summary>
@@ -194,8 +200,11 @@
 
         <!-- 步骤 2：说明 -->
         <div class="setup-step">
-          <h3>配置完成后</h3>
-          <p class="hint">保存 Cookie 后，点击右上角「刷新数据」即可自动抓取所有课程的作业与考试。作业/考试的 <code>enc</code> 参数会由程序自动提取，无需手动配置。</p>
+          <h3>课程</h3>
+          <p class="hint">刷新时会先读取课程名单，确认新课程后再抓取任务。你可以随时调整哪些课程纳入看板。</p>
+          <button type="button" class="btn btn-ghost" id="openCourseManagement">课程管理</button>
+          <button type="button" class="btn btn-ghost" id="openTermSwitch">切换本期课程</button>
+          <span id="courseManagementStatus" class="hint" role="status"></span>
         </div>
         <section class="setup-step about" aria-labelledby="aboutTitle">
           <h3 id="aboutTitle">关于与更新</h3>
@@ -243,6 +252,29 @@
     <div><span id="syncStage"></span><span id="syncCount"></span></div>
     <div id="syncProgress" role="progressbar" aria-label="课程刷新进度"><span></span></div>
   </div>
+  <dialog id="courseDialog" aria-labelledby="courseDialogTitle" aria-describedby="courseDialogAdvice">
+    <header class="modal-header">
+      <h2 id="courseDialogTitle" tabindex="-1">选择课程</h2>
+      <button class="btn-close" type="button" id="courseDialogClose" aria-label="关闭课程选择">×</button>
+    </header>
+    <fieldset id="courseDialogForm">
+      <p id="courseDialogAdvice" class="hint"></p>
+      <div class="course-choice-tools">
+        <input id="courseSearch" class="input" type="search" placeholder="搜索课程" aria-label="搜索课程">
+        <button type="button" class="btn btn-ghost" id="courseSelectAll">勾选当前结果</button>
+        <button type="button" class="btn btn-ghost" id="courseClearAll">取消当前勾选</button>
+      </div>
+      <div id="courseChoices"></div>
+      <p id="courseEmpty" class="hint" hidden></p>
+      <p id="courseDialogError" class="sync-failed" role="alert"></p>
+      <footer class="course-choice-footer">
+        <span id="courseSelectionCount" class="hint"></span>
+        <button class="btn btn-ghost" type="button" id="courseSwitchMode" hidden>切换本期课程</button>
+        <button class="btn btn-ghost" type="button" id="courseDialogCancel">稍后决定</button>
+        <button class="btn btn-primary" type="button" id="courseDialogSubmit">继续刷新</button>
+      </footer>
+    </fieldset>
+  </dialog>
   <dialog id="guardDialog" aria-labelledby="guardHeading" aria-describedby="guardExplanation">
     <form method="dialog" class="modal-header">
       <h2 id="guardHeading">需要完成安全验证</h2>
@@ -272,6 +304,7 @@
   <script src="static/js/overview.js"></script>
   <script src="static/js/refresh-guard.js"></script>
   <script src="static/js/refresh.js"></script>
+  <script src="static/js/course-management.js"></script>
   <script src="static/js/markdown.js"></script>
   <script src="static/js/settings.js"></script>
   <script src="static/js/app.js"></script>

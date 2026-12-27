@@ -52,6 +52,8 @@ def _extract_courses(html: str) -> list[dict]:
                 "classId": class_id,
                 "cpi": cpi,
                 "name": name,
+                **({"ended": True} if any(node_text(tip) in {"已结束", "课程已结束"}
+                                           for tip in item.select(".not-open-tip")) else {}),
             }
         )
 

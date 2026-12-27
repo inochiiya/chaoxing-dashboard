@@ -56,7 +56,8 @@ def compare_tasks(kind, old_items, new_items, course, timestamp):
             continue
         seen.add(key)
         previous = old.get(key)
-        event = dict(kind=kind, title=item["title"], course=course.get("name", ""), at=timestamp)
+        event = dict(kind=kind, title=item["title"], course=course.get("name", ""), at=timestamp,
+                     courseId=item["courseId"], classId=item["classId"])
         if previous is None:
             changes.append(dict(event, type="new", label="新增" + LABELS[kind]))
             continue

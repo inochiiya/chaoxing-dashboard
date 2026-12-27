@@ -557,6 +557,7 @@ function bindEvents() {
   });
   $("#listContainer").addEventListener("click", handleOverviewClick);
   bindSettings();
+  bindCourseManagement();
 
   $("#filterTitle").addEventListener("input", (e) => {
     state.filters.title = e.target.value;

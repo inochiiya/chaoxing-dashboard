@@ -90,6 +90,7 @@ class AppTests(unittest.TestCase):
 
     @patch("backend.app.verify_login", return_value=True)
     def test_login_expires_during_refresh(self, _verify):
+        dashboard._save_course_scope({"1:2": dict(courseId="1", classId="2", listed=True, included=True)})
         with (
             patch("backend.app.fetch_courses", return_value=[{"courseId": "1", "classId": "2"}]) as fetch,
             patch("backend.app.fetch_course_encs", return_value={"exam": "abc", "work": ""}),
@@ -165,6 +166,8 @@ class AppTests(unittest.TestCase):
         saved = {}
 
         def load_cache(name):
+            if name == "courses":
+                return {"courses": courses}
             return {"items": old_homework} if name == "homework" else {"items": []}
 
         def save_cache(name, value):

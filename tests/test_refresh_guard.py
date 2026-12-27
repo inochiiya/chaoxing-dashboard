@@ -38,6 +38,7 @@ class RefreshGuardTests(unittest.TestCase):
             setting.start()
             self.addCleanup(setting.stop)
         self.client = app.app.test_client()
+        app._save_course_scope({app.course_scope.course_id(COURSE): dict(COURSE, listed=True, included=True)})
 
     def refresh(self, **body):
         return self.client.post("/api/refresh", base_url=app.LOCAL_URL, json=body,
@@ -99,8 +100,10 @@ class RefreshGuardTests(unittest.TestCase):
         app._save_cache("courses", {"courses": [COURSE]})
         app._save_cache("homework", {"items": [dict(TASK, status="已交")]})
         app._save_cache("exam", {"items": []})
-        before = {p: p.read_bytes() for p in self.directory.glob("*.json")}
         app.fetch_courses.return_value = [COURSE, dict(COURSE, courseId="9")]
+        app._save_course_scope({app.course_scope.course_id(c): dict(c, listed=True, included=True)
+                                for c in app.fetch_courses.return_value})
+        before = {p: p.read_bytes() for p in self.directory.glob("*.json")}
         app.fetch_exam.side_effect = AccessBlocked("CAPTCHA_REQUIRED")
         self.assertEqual(self.refresh().get_json()["code"], "CAPTCHA_REQUIRED")
         app.fetch_course_encs.assert_called_once()

@@ -6,6 +6,7 @@ let refreshChannel;
 let statusSequence = 0;
 
 const guardLabels = {
+  SELECTION_CANCELLED: "课程选择已取消或超时",
   OK: "更新完成", PARTIAL: "部分更新", CAPTCHA_REQUIRED: "需要完成安全验证",
   RATE_LIMITED: "学习通暂时限制了访问", ACCESS_DENIED: "学习通拒绝了访问",
   NETWORK_ERROR: "网络连接失败", LOGIN_REQUIRED: "需要重新登录",
@@ -108,8 +109,13 @@ function bindRefreshGuard() {
   });
   if (typeof BroadcastChannel !== "undefined") {
     refreshChannel = new BroadcastChannel("chaoxing-refresh:" + location.pathname);
-    refreshChannel.onmessage = () => {
-      if (!document.hidden) syncRefreshStatus();
+    refreshChannel.onmessage = event => {
+      if (document.hidden) return;
+      if (event.data === "courses") {
+        Promise.allSettled([loadCourses(), loadData("homework"), loadData("exam"), loadMeta()]);
+        return;
+      }
+      syncRefreshStatus();
     };
   }
 }

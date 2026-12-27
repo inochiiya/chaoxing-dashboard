@@ -1252,3 +1252,54 @@ html:has(#setupModal[open]) { overflow: hidden; }
 @media (max-width: 360px) {
   #btnRefresh { width: 70px; }
 }
+
+/* Course selection and management share one scrollable dialog. */
+#courseDialog {
+  width: min(650px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--text);
+  overflow: auto;
+}
+#courseDialog::backdrop { background: rgb(0 0 0 / 42%); }
+#courseDialog .modal-header { position: sticky; top: 0; z-index: 1; background: var(--card); }
+#courseDialogForm { min-width: 0; margin: 0; padding: 0 20px; border: 0; }
+#courseDialogAdvice { font-size: 14px; line-height: 1.65; }
+.course-choice-tools, .course-choice-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.course-choice-tools .input { flex: 1 1 180px; width: auto; margin: 0; }
+#courseChoices { margin-top: 12px; }
+#courseChoices label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+#courseChoices label span { overflow-wrap: anywhere; }
+#courseChoices label small { font-size: 12px; color: var(--text-muted); }
+#courseChoices input { accent-color: var(--primary); }
+#courseDialogError:empty { display: none; }
+.course-choice-footer {
+  position: sticky;
+  bottom: 0;
+  padding: 12px 0;
+  background: var(--card);
+  border-top: 1px solid var(--border);
+}
+#courseSelectionCount { margin-right: auto; }
+@media (max-width: 480px) {
+  #courseDialogForm { padding: 0 14px; }
+  #courseSelectionCount { flex-basis: 100%; }
+  .course-choice-footer .btn { padding-inline: 9px; }
+}
