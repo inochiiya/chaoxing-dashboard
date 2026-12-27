@@ -36,6 +36,8 @@
 
 也可直接运行 `start.bat --show-console`、`start.bat --background`、`start.bat --stop` 或 `start.bat --status`。脚本会检查本项目是否已经启动，以及配置端口是否可用。`--no-browser` 保留给需要跳过菜单和浏览器的启动流程。
 
+Windows 启动菜单的 `[5] Manage Windows autostart` 可以开启或暂停当前用户的登录自启动。开启后，登录 Windows 时看板会在后台运行，且不会自动打开浏览器。暂停只对以后登录生效，已运行的看板可通过菜单 `[3]` 停止。如果准备移动或删除项目目录，请先暂停自启动。
+
 其他系统或希望使用隔离环境的用户可以在项目目录执行以下命令。Windows 请将激活命令换成 `.venv\Scripts\activate.bat`（cmd）。
 
 ```sh

@@ -31,6 +31,57 @@ def run_launcher(root, option, expected_code, expected_message):
         raise AssertionError(f"{option} returned {result.returncode}; expected {expected_code} and {expected_message!r}")
 
 
+def verify_autostart(root):
+    startup = root / "fake Startup"
+    startup.mkdir()
+    script = root / "scripts/manage-autostart.ps1"
+    unrelated = startup / "unrelated.lnk"
+    unrelated.write_bytes(b"unrelated file")
+
+    def action(name, code, message):
+        result = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+             "-File", str(script), "-Action", name, "-StartupDirectory", str(startup)],
+            capture_output=True, text=True, errors="replace", timeout=20,
+        )
+        assert result.returncode == code and message in result.stdout + result.stderr, result
+        assert unrelated.read_bytes() == b"unrelated file"
+
+    action("status", 0, "Autostart is paused")
+    action("enable", 0, "Autostart is enabled")
+    owned, = (path for path in startup.glob("*.lnk") if path != unrelated)
+    original = owned.read_bytes()
+    action("enable", 0, "Autostart is enabled")
+    assert owned.read_bytes() == original
+
+    owned.write_bytes(b"same name, different contents")
+    action("pause", 1, "does not belong to this installation")
+    action("enable", 1, "does not belong to this installation")
+    assert owned.read_bytes() == b"same name, different contents"
+
+    # A valid shortcut describing a different installation must also survive.
+    other = root / "another installation"
+    (other / "scripts").mkdir(parents=True)
+    shutil.copy2(script, other / "scripts" / script.name)
+    subprocess.run(
+        ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+         "-File", str(other / "scripts" / script.name), "-Action", "enable",
+         "-StartupDirectory", str(startup)],
+        check=True, timeout=20,
+    )
+    other_shortcut, = (path for path in startup.glob("*.lnk") if path not in {owned, unrelated})
+    other_contents = other_shortcut.read_bytes()
+    owned.write_bytes(other_contents)
+    action("pause", 1, "does not belong to this installation")
+    assert owned.read_bytes() == other_contents
+
+    owned.write_bytes(original)
+    action("pause", 0, "Autostart is paused")
+    action("pause", 0, "Autostart is paused")
+    assert not owned.exists() and other_shortcut.read_bytes() == other_contents
+    print("Autostart shortcut ownership and repeated operations verified.", flush=True)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="dashboard smoke ") as directory:
         root = Path(directory)
@@ -38,6 +89,8 @@ def main():
             shutil.copy2(PROJECT_ROOT / name, root)
         for name in ("backend", "scripts", "static"):
             shutil.copytree(PROJECT_ROOT / name, root / name, ignore=shutil.ignore_patterns("__pycache__"))
+
+        verify_autostart(root)
 
         # Select the same Python as the test runner and reuse its installed dependencies.
         venv.EnvBuilder(with_pip=False, system_site_packages=True).create(root / ".venv")
@@ -55,7 +108,7 @@ def main():
 
         run_launcher(root, "--status", 0, "Dashboard is stopped")
         try:
-            run_launcher(root, "--background", 0, "Dashboard running in background")
+            run_launcher(root, "--autostart-run", 0, "Dashboard running in background")
             run_launcher(root, "--background", 0, "This dashboard is already running")
             run_launcher(root, "--status", 0, "This dashboard is already running")
 
