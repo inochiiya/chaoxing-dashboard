@@ -49,10 +49,27 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M12 2 4 5v6c0 5.2 3.5 8.8 8 11 4.5-2.2 8-5.8 8-11V5zM12 7.5v5m0 3.4v.1"/>
       </svg>
-      <span>本工具仅用于<b>查看</b>作业/考试信息，请勿用于自动答题、刷课或自动提交，避免账号风险。</span>
-      <button type="button" id="closeNotice" aria-label="关闭使用提示" title="关闭使用提示">
+      <span>本工具仅用于<b>查看作业和考试信息</b>。请勿分享学习通 Cookie，任务状态和截止时间请以学习通官网为准。</span>
+      <button type="button" id="closeNotice" class="notice-close" aria-label="关闭使用提示" title="关闭使用提示">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m5 5 10 10M5 15 15 5"/></svg>
       </button>
+    </aside>
+    <aside id="refreshNotice" class="banner banner-warn" aria-label="刷新任务提示" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+      </svg>
+      <span role="status"><b>已有刷新任务正在执行。</b>本页会同步进度，完成后自动更新，无需重复刷新。</span>
+      <button type="button" class="notice-close" aria-label="关闭刷新提示" title="关闭刷新提示">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m5 5 10 10M5 15 15 5"/></svg>
+      </button>
+    </aside>
+    <aside id="guardBanner" class="banner banner-warn" aria-label="刷新提示" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4v-.2"/>
+      </svg>
+      <div role="status"><strong id="guardTitle"></strong><span id="guardText"></span></div>
+      <span id="guardTimer" role="timer"></span>
+      <button type="button" class="btn btn-small btn-ghost" id="guardDetails" aria-haspopup="dialog" hidden>查看详情</button>
     </aside>
     <div id="onboardBanner" class="banner banner-info hidden">
       <span>首次使用请先配置学习通 Cookie，验证后即可刷新任务。</span>
@@ -226,12 +243,25 @@
     <div><span id="syncStage"></span><span id="syncCount"></span></div>
     <div id="syncProgress" role="progressbar" aria-label="课程刷新进度"><span></span></div>
   </div>
+  <dialog id="guardDialog" aria-labelledby="guardHeading" aria-describedby="guardExplanation">
+    <form method="dialog" class="modal-header">
+      <h2 id="guardHeading">需要完成安全验证</h2>
+      <button class="btn-close" aria-label="关闭提示" autofocus>×</button>
+    </form>
+    <div class="modal-body">
+      <p id="guardExplanation"></p>
+      <p class="hint">已保留原有缓存。重新检查会先验证登录状态，再尝试刷新课程。如果仍受限制，抓取会立即停止。</p>
+      <a class="btn btn-primary" href="https://i.chaoxing.com/" target="_blank" rel="noopener noreferrer">前往学习通官网 ↗</a>
+      <button type="button" id="guardRecheck" class="btn btn-ghost">我已完成验证，重新检查</button>
+    </div>
+  </dialog>
   <dialog id="refreshReport" aria-labelledby="reportHeading">
     <form method="dialog" class="modal-header">
       <h2 id="reportHeading">刷新详情</h2>
       <button class="btn-close" aria-label="关闭刷新详情">×</button>
     </form>
     <div class="modal-body">
+      <div id="reportStats"></div>
       <button class="btn btn-primary" id="retryFailed" hidden>仅重试失败项</button>
       <div id="reportBody"></div>
     </div>
@@ -240,6 +270,7 @@
     <div id="refreshToast" class="refresh-toast" role="status"></div>
   </div>
   <script src="static/js/overview.js"></script>
+  <script src="static/js/refresh-guard.js"></script>
   <script src="static/js/refresh.js"></script>
   <script src="static/js/markdown.js"></script>
   <script src="static/js/settings.js"></script>

@@ -25,7 +25,7 @@ jobs:
       - name: Run backend tests
         run: python -B -m unittest discover
       - name: Run frontend tests
-        run: node --test tests/overview.test.js tests/markdown.test.js tests/settings.test.js
+        run: node --test
 
   windows-launcher:
     name: Windows launcher smoke test

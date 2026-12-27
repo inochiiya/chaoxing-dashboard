@@ -219,7 +219,7 @@ body {
   border: 1px solid var(--notice-border);
 }
 .banner-warn > svg { width: 21px; height: 21px; flex: none; color: var(--orange); }
-#closeNotice {
+.notice-close {
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -232,8 +232,8 @@ body {
   background: none;
   color: inherit;
 }
-#closeNotice svg { width: 18px; height: 18px; }
-#closeNotice:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+.notice-close svg { width: 18px; height: 18px; }
+.notice-close:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
 .banner-info { background: var(--blue-bg); color: var(--primary-hover); justify-content: space-between; }
 .banner-info .btn { flex: none; color: white; background: var(--primary); }
 
@@ -869,7 +869,7 @@ kbd { background: #f1f5f9; border: 1px solid var(--border); border-radius: 4px; 
   .banner { padding: 10px 12px; gap: 8px; font-size: 13px; }
   .banner-warn { align-items: start; }
   .banner-warn > svg { margin-top: 2px; width: 18px; height: 18px; }
-  #closeNotice { margin: -5px -6px 0 0; }
+  .notice-close { margin: -5px -6px 0 0; }
   .metrics, .metrics:has(.exam-metric) { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-block: 6px; }
   .metric { padding: 12px 8px; margin: 0 6px; text-align: left; gap: 4px; }
   .metric strong { font-size: 24px; }
@@ -995,7 +995,7 @@ kbd { background: #f1f5f9; border: 1px solid var(--border); border-radius: 4px; 
   text-underline-offset: 4px;
 }
 .last-update.has-failures:hover { text-decoration-style: solid; }
-#refreshReport {
+#refreshReport, #guardDialog {
   width: min(700px, calc(100vw - 24px));
   max-height: 85dvh;
   padding: 0;
@@ -1005,7 +1005,7 @@ kbd { background: #f1f5f9; border: 1px solid var(--border); border-radius: 4px; 
   background: var(--floating-surface);
   overflow-wrap: anywhere;
 }
-#refreshReport::backdrop { background: rgb(0 0 0 / 42%); }
+#refreshReport::backdrop, #guardDialog::backdrop { background: rgb(0 0 0 / 42%); }
 #refreshReport .modal-header { position: sticky; top: 0; background: var(--floating-surface); }
 #refreshReport table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; text-align: left; }
 #refreshReport :is(th, td) { padding: 10px 4px; border-bottom: 1px solid var(--border); vertical-align: top; }
@@ -1196,4 +1196,50 @@ html:has(#setupModal[open]) { overflow: hidden; }
 @media (max-height: 450px) {
   #setupModal { height: calc(100dvh - 16px); }
   #setupModal .modal-header, .release-footer { padding-block: 6px; }
+}
+
+/* 刷新保护。倒计时不改变顶栏宽度。 */
+#btnRefresh {
+  width: 100px;
+  padding-inline: 4px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition: opacity 200ms ease, background-color 160ms ease, color 160ms ease;
+}
+#btnRefresh:disabled:hover { background: var(--primary); }
+#guardBanner { align-items: flex-start; padding-block: 14px; }
+#guardBanner > svg { margin-top: 2px; }
+#guardBanner > div { flex: 1; }
+#guardBanner strong { display: block; }
+#guardBanner .btn { color: inherit; border-color: currentColor; align-self: center; min-height: 36px; }
+#guardTimer { align-self: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+#guardTimer:empty { display: none; }
+#guardDialog { width: min(440px, 100vw - 32px); background: var(--card); }
+#guardDialog p { margin: 0 0 14px; font-size: 15px; line-height: 1.75; }
+#guardDialog .hint { font-size: 14px; margin-bottom: 22px; }
+#guardDialog .btn { width: 100%; min-height: 44px; display: grid; place-items: center; text-decoration: none; }
+#guardRecheck { margin-top: 10px; font-variant-numeric: tabular-nums; }
+#reportStats { line-height: 1.7; margin-bottom: 14px; }
+#reportStats p { margin: 0 0 5px; }
+#reportStats small { font-size: 13px; }
+#reportStats .attempt-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+#reportStats .attempt-stats b { color: var(--text); font-weight: 600; }
+#retryFailed { min-height: 38px; font-variant-numeric: tabular-nums; }
+@media (max-width: 820px) {
+  #btnRefresh { width: 84px; }
+}
+@media (max-width: 480px) {
+  #btnRefresh { width: 76px; font-size: 13px; }
+  #guardBanner { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; }
+  #guardBanner[hidden] { display: none; }
+  #guardTimer, #guardDetails { grid-column: 2; justify-self: start; }
+}
+@media (max-width: 360px) {
+  #btnRefresh { width: 70px; }
 }

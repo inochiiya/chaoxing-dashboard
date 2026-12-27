@@ -75,8 +75,10 @@ class AppTests(unittest.TestCase):
             patch("backend.app.fetch_courses") as fetch,
             patch("backend.app.save_config") as save,
             patch("backend.app._save_cache") as cache,
+            patch("backend.refresh_guard.now", return_value=1_800_000_000) as clock,
         ):
-            for result, code in [([], "COURSE_EMPTY"), (TimeoutError("private"), "COURSE_UNAVAILABLE")]:
+            for result, code in [([], "COURSE_EMPTY"), (TimeoutError("private"), "NETWORK_ERROR")]:
+                clock.return_value += 61
                 fetch.side_effect = [result, result]
                 for path in ["/api/config/cookie", "/api/refresh"]:
                     response = self.client.post(path, json={"cookie": "uid=invalid"}, headers=self.proxy_headers)

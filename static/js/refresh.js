@@ -58,8 +58,8 @@ function showReport(section = "results") {
     : `<p>${escapeHtml(meta.errors?.join("；") || "下次刷新后可查看分课程结果。")}</p>`;
   const history = `<p class="hint">按发现时间排序，最多保留最近 100 条。作业截止时间可能为估算值。</p>
     <ul class="change-list">${changeRows(changes)}</ul>`;
-  $("#reportBody").innerHTML = `<p>${escapeHtml(shortTime(meta.coursesUpdatedAt))}
-    ${meta.elapsed != null ? ` · ${meta.retry ? "重试" : "刷新"}耗时 ${Number(meta.elapsed)} 秒` : ""}</p>
+  showRefreshStats(meta);
+  $("#reportBody").innerHTML = `
     <p>${escapeHtml(changeSummary(meta.summary) || (rows.length ? "本次未检测到变化" : ""))}</p>
     <div class="tabs">
       <button class="tab ${section === "results" ? "active" : ""}" data-report="results">课程结果</button>
@@ -67,7 +67,7 @@ function showReport(section = "results") {
     </div>
     ${section === "changes" ? (changes.length ? history : "暂无变化记录") : report}`;
   $("#retryFailed").hidden = !failed || section !== "results";
-  $("#retryFailed").disabled = refreshing;
+  updateRefreshControls();
   if (!dialog.open) dialog.showModal();
   else dialog.querySelector(`[data-report="${section}"]`).focus({preventScroll: true});
   dialog.scrollTop = 0;
@@ -75,7 +75,11 @@ function showReport(section = "results") {
 
 function bindRefresh() {
   $("#lastUpdate").addEventListener("click", () => showReport());
-  $("#btnRefresh").addEventListener("click", () => doRefresh());
+  bindRefreshGuard();
+  $("#btnRefresh").addEventListener("click", () => {
+    if (refreshGuard.manual) showGuardDialog();
+    else doRefresh();
+  });
   $("#retryFailed").addEventListener("click", () => {
     $("#refreshReport").close();
     doRefresh(true);
@@ -113,7 +117,7 @@ async function waitForRefresh(jobId) {
     }
     if (progress.jobId !== jobId) throw new Error("刷新任务已切换或服务已重启，请重新加载页面");
     displayProgress(progress);
-    if (!progress.running) return progress.result;
+    if (!progress.running) return { ...progress.result, guard: progress.guard || progress.result?.guard };
   }
 }
 
@@ -132,9 +136,10 @@ function showRefreshToast(res) {
   }, summary || res.partial ? 6500 : 3500);
 }
 
-async function doRefresh(retry = false, activeJob = null) {
+async function doRefresh(retry = false, activeJob = null, recheck = false) {
   if (refreshing) return;
   refreshing = true;
+  statusSequence++;
   const btn = $("#btnRefresh");
   const error = $("#refreshError");
   const toast = $("#refreshToast");
@@ -142,17 +147,36 @@ async function doRefresh(retry = false, activeJob = null) {
   toast.classList.remove("is-visible");
   toast.inert = true;
   error.hidden = true;
-  btn.disabled = true;
-  $("#retryFailed").disabled = true;
-  btn.textContent = retry ? "重试中…" : "正在抓取…";
+  updateRefreshControls();
+  btn.textContent = retry ? "重试中…" : recheck ? "复查中…" : "正在抓取…";
+  btn.title = btn.textContent;
   displayProgress({stage: "验证登录并读取课程"});
   $("#syncPanel").hidden = false;
   try {
     let res = activeJob || await api(`${API_BASE}/refresh`, {
-      method: "POST", body: JSON.stringify({background: true, retry}),
+      method: "POST", body: JSON.stringify({background: true, retry, recheck}),
     });
-    if (res.jobId) res = await waitForRefresh(res.jobId);
+    // A second device can join the running job without starting another crawl.
+    if (res.code === "REFRESH_RUNNING") activeJob = res;
+    if (!res.jobId && res.error?.startsWith("已有刷新任务")) {
+      // Older servers return only the message on a conflict.
+      const current = await api(API_BASE + "/refresh/status", {cache: "no-store"});
+      if (current.running) activeJob = res = current;
+      else if (current.result) res = { ...current.result, guard: current.guard };
+    }
+    if (res.jobId) {
+      $("#refreshNotice").hidden = !activeJob;
+      if (!activeJob) refreshChannel?.postMessage("started");
+      res = await waitForRefresh(res.jobId);
+    }
+    applyRefreshGuard(res.guard);
     if (!res.ok) {
+      if (res.guard?.manual) {
+        if (!activeJob) showGuardDialog();
+        return;
+      }
+      if (res.guard?.code === "RATE_LIMITED" && res.guard.remaining) return;
+      if (res.code === "COOLDOWN" || res.guard?.code === "STATE_ERROR") return;
       error.hidden = false;
       error.textContent = res.error || "刷新失败";
       if (res.code === "LOGIN_REQUIRED" || res.loginValid === false) {
@@ -173,9 +197,10 @@ async function doRefresh(retry = false, activeJob = null) {
     error.textContent = "请求失败：" + e.message;
   } finally {
     refreshing = false;
+    $("#refreshNotice").hidden = true;
     $("#syncPanel").hidden = true;
-    btn.disabled = false;
-    btn.textContent = "刷新数据";
+    updateRefreshControls();
+    if (!activeJob) refreshChannel?.postMessage("finished");
     if ($("#refreshReport").open) showReport();
   }
 }

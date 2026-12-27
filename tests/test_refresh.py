@@ -70,8 +70,13 @@ class RefreshTests(unittest.TestCase):
             setting.start()
             self.addCleanup(setting.stop)
         self.client = app.app.test_client()
+        # These history tests represent user actions spaced more than a minute apart.
+        clock = patch("backend.refresh_guard.now", return_value=1_800_000_000)
+        self.clock = clock.start()
+        self.addCleanup(clock.stop)
 
     def refresh(self, **body):
+        self.clock.return_value += 61
         return self.client.post("/api/refresh", headers=self.headers, json=body)
 
     def meta(self):
@@ -123,7 +128,10 @@ class RefreshTests(unittest.TestCase):
             self.assertTrue(status["running"])
             self.assertEqual(status["jobId"], response.get_json()["jobId"])
             self.assertEqual((status["course"], status["done"], status["total"]), ("课程", 0, 1))
-            self.assertEqual(self.refresh(background=True).status_code, 409)
+            conflict = self.refresh(background=True)
+            self.assertEqual(conflict.status_code, 409)
+            self.assertEqual(conflict.get_json()["code"], "REFRESH_RUNNING")
+            self.assertEqual(conflict.get_json()["jobId"], status["jobId"])
         finally:
             release.set()
             for _ in range(100):

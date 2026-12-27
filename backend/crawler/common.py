@@ -4,7 +4,6 @@ import re
 from time import sleep
 from urllib.parse import urljoin
 
-from requests import RequestException
 from bs4 import BeautifulSoup
 
 from .auth import check_login_response
@@ -28,11 +27,8 @@ def iter_list_pages(session, url: str, params: dict):
     total_pages = 1
     while page <= total_pages:
         page_params = params if page == 1 else {**params, "pageNum": page}
-        try:
-            response = session.get(url, params=page_params, timeout=15)
-            check_login_response(response)
-        except RequestException:
-            raise ValueError(f"读取学习通列表第 {page} 页失败") from None
+        response = session.get(url, params=page_params, timeout=15)
+        check_login_response(response)
         pager = PAGER_PATTERN.search(response.text)
         if pager:
             current = re.search(r"\bnowPage\s*:\s*(\d+)", pager[1])

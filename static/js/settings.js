@@ -155,6 +155,10 @@ async function saveCookie() {
       method: "POST",
       body: JSON.stringify({ cookie }),
     });
+    if (res.guard) {
+      applyRefreshGuard(res.guard);
+      refreshChannel?.postMessage("account");
+    }
     if (!res.ok) {
       status.textContent = res.error || "保存失败，请重试";
       return;

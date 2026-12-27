@@ -513,9 +513,11 @@ function selectTab(tab) {
 
 function bindEvents() {
   bindFloatingFilters();
-  $("#closeNotice").addEventListener("click", () => {
-    $("#usageNotice").hidden = true;
-    document.querySelector(".dashboard-tabs .active").focus({ preventScroll: true });
+  document.querySelectorAll(".notice-close").forEach(button => {
+    button.addEventListener("click", () => {
+      button.closest(".banner").hidden = true;
+      document.querySelector(".dashboard-tabs .active").focus({ preventScroll: true });
+    });
   });
   bindRefresh();
   document.querySelectorAll("[data-tab]").forEach(tab => {
@@ -578,13 +580,8 @@ async function init() {
     loadConfigStatus(),
     loadMeta(),
   ]);
-  refreshButton.disabled = false;
-  try {
-    const job = await api(`${API_BASE}/refresh/status`, {cache: "no-store"});
-    if (job.running && !refreshing) doRefresh(false, job);
-  } catch {
-    // 进度暂不可用时，仍允许查看缓存和手动刷新。
-  }
+  applyRefreshGuard(state.meta?.guard);
+  await syncRefreshStatus();
   if (results.some((result) => result.status === "rejected")) {
     state.pageError = "部分页面信息加载失败";
     updateAge();

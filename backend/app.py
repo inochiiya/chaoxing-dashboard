@@ -17,10 +17,13 @@ from pathlib import Path
 
 from flask import Flask, jsonify, request, send_from_directory
 
+from requests import HTTPError, RequestException
+
+from . import refresh_guard
 from .settings import ROOT, load_settings
 from .updates import VERSION, REPO_URL, check_release
-from .crawler.auth import LoginRequired, build_session, load_config, save_config, verify_login
-from .crawler.common import InvalidList, fetch_course_encs
+from .crawler.auth import AccessBlocked, LoginRequired, build_session, load_config, save_config, verify_login
+from .crawler.common import fetch_course_encs
 from .changes import LABELS, compare_tasks, course_key as _course_key
 from .crawler.courses import fetch_courses
 from .crawler.exam import fetch_exam
@@ -191,8 +194,11 @@ def _load_cache(name: str) -> dict:
 
 
 def _save_cache(name: str, data) -> None:
-    """Atomically replace one cache file."""
-    path = _cache_path(name)
+    _write_json(_cache_path(name), data)
+
+
+def _write_json(path, data):
+    """Atomically replace a cache or state file."""
     temp_path = None
     try:
         with tempfile.NamedTemporaryFile(
@@ -258,8 +264,10 @@ def _course_access(session):
         if not verify_login(session):
             raise LoginRequired
         courses = fetch_courses(session=session)
-    except LoginRequired:
+    except (LoginRequired, AccessBlocked):
         raise
+    except (RequestException, TimeoutError, ConnectionError):
+        return None, (jsonify(ok=False, code="NETWORK_ERROR", error=refresh_guard.MESSAGES["NETWORK_ERROR"]), 502)
     except Exception as exc:
         app.logger.warning("Course list unavailable (%s)", type(exc).__name__)
         return None, (jsonify(ok=False, code="COURSE_UNAVAILABLE",
@@ -268,6 +276,69 @@ def _course_access(session):
         return None, (jsonify(ok=False, code="COURSE_EMPTY",
                               error="未读取到正在学的课程，请检查学习通课程列表。"), 502)
     return courses, None
+
+
+def _request_count(session):
+    count = getattr(session, "request_count", 0)
+    return count if isinstance(count, int) else 0
+
+
+def _guard_state():
+    return refresh_guard.status(_cache_path("refresh_state"))
+
+
+def _store_guard(state):
+    _write_json(_cache_path("refresh_state"), state)
+
+
+def _refusal(state, refusal, retry=False):
+    code, error, status = refusal
+    response = jsonify(ok=False, code=code, error=error, guard=state)
+    if status == 429:
+        response.headers["Retry-After"] = str(state["retryRemaining" if retry else "remaining"])
+    return response, status
+
+
+def _blocked_result(exc):
+    return (dict(ok=False, code=exc.code, error=refresh_guard.MESSAGES[exc.code]),
+            429 if exc.code == "RATE_LIMITED" else 403)
+
+
+def _validate_account(cookie=None):
+    """Do not issue extra login probes during a refresh or a platform restriction."""
+    if not _REFRESH_LOCK.acquire(blocking=False):
+        return jsonify(ok=False, error="已有刷新任务正在执行，请稍后再试。"), 409
+    try:
+        state = _guard_state()
+        # A deliberate Cookie replacement can repair a blocked session. It never
+        # clears the manual guard or reduces a platform-mandated waiting period.
+        if not cookie or state["manual"] or state["code"] in {"RATE_LIMITED", "STATE_ERROR"}:
+            rejection = refresh_guard.refusal(state, recheck=bool(cookie and state["manual"]))
+            if rejection:
+                return _refusal(state, rejection)
+        started = refresh_guard.now()
+        with build_session(cookie or "") as session:
+            try:
+                _, failure = _course_access(session)
+            except AccessBlocked as exc:
+                result, status = _blocked_result(exc)
+                protection = refresh_guard.finish(started, result, _request_count(session),
+                                                  retry_after=exc.retry_after)
+                _store_guard(protection)
+                return _refusal(_guard_state(), (exc.code, result["error"], status))
+            except LoginRequired:
+                if cookie:
+                    raise
+                return jsonify(loginValid=False, code="LOGIN_REQUIRED")
+        if failure:
+            return failure
+        if cookie:
+            config = load_config()
+            config["cookie"] = cookie
+            save_config(config)
+        return jsonify(ok=True, loginValid=True)
+    finally:
+        _REFRESH_LOCK.release()
 
 
 @app.route("/api/config/cookie", methods=["POST"])
@@ -280,25 +351,12 @@ def api_set_cookie():
     if len(cookie) > 64 * 1024:
         return jsonify({"ok": False, "error": "Cookie 内容过长"}), 400
 
-    with build_session(cookie) as session:
-        _, failure = _course_access(session)
-        if failure:
-            return failure
-
-    config = load_config()
-    config["cookie"] = cookie
-    save_config(config)
-    return jsonify({"ok": True, "loginValid": True})
+    return _validate_account(cookie)
 
 
 @app.route("/api/auth/status", methods=["GET"])
 def api_auth_status():
-    with build_session() as session:
-        try:
-            _, failure = _course_access(session)
-        except LoginRequired:
-            return jsonify(loginValid=False, code="LOGIN_REQUIRED")
-    return failure or jsonify(loginValid=True)
+    return _validate_account()
 
 
 @app.route("/api/courses", methods=["GET"])
@@ -328,15 +386,21 @@ def _publish(**fields):
 @app.get("/api/refresh/status")
 def refresh_status():
     with _PROGRESS_LOCK:
-        return jsonify(dict(_progress))
+        return jsonify(dict(_progress, guard=_guard_state()))
 
 
 def _sync_course(session, course, kinds, caches, row, changes, baseline):
     name = course.get("name", "")
     _publish(course=name, stage="读取课程")
+    course_error = "PARSE_ERROR"
     try:
         encs = fetch_course_encs(session, course)
-    except LoginRequired:
+    except HTTPError:
+        # 401/403/429 were already classified by check_login_response. An isolated
+        # missing course or unavailable list must not invalidate all other courses.
+        course_error = "HTTP_ERROR"
+        encs = None
+    except (LoginRequired, AccessBlocked, RequestException, TimeoutError, ConnectionError):
         raise
     except Exception:
         encs = None
@@ -348,6 +412,7 @@ def _sync_course(session, course, kinds, caches, row, changes, baseline):
         previous = [item for item in cache["items"] if _course_key(item) == key]
         last = row.get(kind, {})
         reason = ""
+        error_code = course_error
         token = (encs or {}).get("work" if kind == "homework" else "exam")
         if not token:
             reason = "无法读取课程信息" if encs is None else "缺少访问参数"
@@ -357,15 +422,18 @@ def _sync_course(session, course, kinds, caches, row, changes, baseline):
                     items = fetch_homework(course, session=session, work_enc=token)
                 else:
                     items = fetch_exam(course, session=session, exam_enc=token)
-            except LoginRequired:
+            except HTTPError:
+                error_code = "HTTP_ERROR"
+                reason = "学习通列表暂时不可用，请稍后重试"
+            except (LoginRequired, AccessBlocked, RequestException, TimeoutError, ConnectionError):
                 raise
-            except InvalidList:
+            except ValueError:
                 reason = "列表结构异常，无法确认任务数量"
             except Exception as exc:
                 app.logger.warning("Refresh %s failed (%s)", kind, type(exc).__name__)
-                reason = "请求或解析失败，请稍后重试"
+                reason = "解析失败，请稍后重试"
         if reason:
-            row[kind] = dict(ok=False, error=reason, count=len(previous),
+            row[kind] = dict(ok=False, code=error_code, error=reason, count=len(previous),
                              updatedAt=last.get("updatedAt"), initialized=last.get("initialized", False))
             continue
         stamp = datetime.now().isoformat(timespec="seconds")
@@ -442,6 +510,7 @@ def _refresh_data(session, retry):
     summary = {group: sum(event["type"] == group for event in changes)
                for group in ("new", "status", "deadline")}
     report = dict(sync=rows, elapsed=elapsed, retry=retry, summary=summary,
+                  requestCount=_request_count(session),
                   changes=(changes[::-1] + saved.get("changes", []))[:100])
     metadata = dict(updatedAt=timestamp, partial=bool(errors), errors=errors)
     for kind, cache in caches.items():
@@ -453,8 +522,10 @@ def _refresh_data(session, retry):
                 examCount=len(caches["exam"]["items"]), summary=summary, **metadata), 200
 
 
-def _run_refresh(retry):
-    result, status = dict(ok=False, error="刷新失败，请检查服务和本地存储后重试。"), 500
+def _run_refresh(retry, started):
+    result, status = dict(ok=False, code="FAILED", error="刷新失败，请检查服务和本地存储后重试。"), 500
+    retry_after = 0
+    session = None
     try:
         with app.app_context():
             session = build_session()
@@ -462,14 +533,32 @@ def _run_refresh(retry):
                 result, status = _refresh_data(session, retry)
             finally:
                 session.close()
+    except AccessBlocked as exc:
+        result, status = _blocked_result(exc)
+        retry_after = exc.retry_after
     except LoginRequired:
         result, status = dict(ok=False, code="LOGIN_REQUIRED", loginValid=False,
                               error="学习通登录态已失效或不完整，请重新登录学习通并更新 Cookie。"), 401
+    except (RequestException, TimeoutError, ConnectionError):
+        result, status = dict(ok=False, code="NETWORK_ERROR", error=refresh_guard.MESSAGES["NETWORK_ERROR"]), 502
     except Exception as exc:
         app.logger.error("Refresh failed (%s)", type(exc).__name__)
     finally:
-        _publish(running=False, result=result, stage="完成" if result["ok"] else "失败", course="")
-        _REFRESH_LOCK.release()
+        try:
+            result["requestCount"] = _request_count(session)
+            state = refresh_guard.finish(started, result, result["requestCount"], retry, retry_after)
+            with _PROGRESS_LOCK:
+                state["courseCount"] = _progress.get("done", 0)
+            try:
+                _store_guard(state)
+            except OSError:
+                app.logger.error("Cannot persist refresh protection state")
+                result = dict(ok=False, code="STATE_ERROR", error=refresh_guard.MESSAGES["STATE_ERROR"])
+                status = 503
+            result["guard"] = _guard_state()
+            _publish(running=False, result=result, stage="完成" if result["ok"] else "失败", course="")
+        finally:
+            _REFRESH_LOCK.release()
     return result, status
 
 
@@ -479,21 +568,50 @@ def api_refresh():
     if not isinstance(data, dict):
         return jsonify(ok=False, error="刷新参数无效"), 400
     retry = data.get("retry") is True
+    recheck = data.get("recheck") is True
     if not _REFRESH_LOCK.acquire(blocking=False):
-        return jsonify(ok=False, error="已有刷新任务正在执行，请稍后再试"), 409
-    job_id = uuid.uuid4().hex
-    _publish(jobId=job_id, running=True, stage="验证登录并读取课程", done=0, total=0, course="", result=None)
-    if data.get("background") is True:
+        with _PROGRESS_LOCK:
+            if _progress["running"]:
+                return jsonify(ok=False, code="REFRESH_RUNNING", jobId=_progress["jobId"],
+                               error="已有刷新任务正在执行，请稍后再试"), 409
+        return jsonify(ok=False, code="BUSY", error="服务正在处理其他请求，请稍后再试。"), 409
+
+    # Validate and reserve the slot under the same lock. Only the worker releases it after dispatch.
+    dispatched = False
+    try:
+        state = _guard_state()
+        rejection = refresh_guard.refusal(state, retry=retry, recheck=recheck)
+        if rejection:
+            return _refusal(state, rejection, retry)
+        if retry and not any(row.get(kind, {}).get("ok") is False
+                             for row in _load_cache("courses").get("sync", []) for kind in LABELS):
+            return jsonify(ok=False, error="没有可重试的失败项，请刷新全部数据。"), 400
+        started = refresh_guard.now()
         try:
-            threading.Thread(target=_run_refresh, args=(retry,), daemon=True).start()
-        except RuntimeError:
-            _publish(running=False, result=dict(ok=False, error="无法启动刷新任务"))
+            _store_guard(refresh_guard.begin(state, started, retry))
+        except OSError:
+            return jsonify(ok=False, code="STATE_ERROR", error=refresh_guard.MESSAGES["STATE_ERROR"]), 503
+        job_id = uuid.uuid4().hex
+        _publish(jobId=job_id, running=True, stage="验证登录并读取课程", done=0, total=0, course="", result=None)
+        if data.get("background") is True:
+            try:
+                threading.Thread(target=_run_refresh, args=(retry, started), daemon=True).start()
+            except RuntimeError:
+                _publish(running=False, result=dict(ok=False, error="无法启动刷新任务"))
+                return jsonify(ok=False, error="无法启动刷新任务"), 503
+            dispatched = True
+            return jsonify(ok=True, jobId=job_id), 202
+        dispatched = True
+    finally:
+        if not dispatched:
             _REFRESH_LOCK.release()
-            return jsonify(ok=False, error="无法启动刷新任务"), 503
-        return jsonify(ok=True, jobId=job_id), 202
+
     # Preserve synchronous clients.
-    result, status = _run_refresh(retry)
-    return jsonify(result), status
+    result, status = _run_refresh(retry, started)
+    response = jsonify(result)
+    if status == 429:
+        response.headers["Retry-After"] = str(result["guard"]["remaining"])
+    return response, status
 
 
 @app.route("/api/meta", methods=["GET"])
@@ -511,6 +629,8 @@ def api_meta():
     exam = metadata("exam")
     return jsonify(
         {
+            "guard": _guard_state(),
+            "requestCount": courses.get("requestCount"),
             "coursesUpdatedAt": courses.get("updatedAt"),
             "sync": courses.get("sync", []),
             "changes": courses.get("changes", []),
