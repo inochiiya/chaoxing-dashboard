@@ -2,6 +2,29 @@
 
 在自己的电脑上查看超星学习通「正在学」课程的作业和考试。看板只读取当前账号有权查看的信息，点击任务可前往学习通原页面。请遵守平台及学校的使用规定，避免频繁刷新。本项目与超星官方无隶属关系。
 
+## 界面预览
+
+以下截图使用模拟课程和任务。
+
+![桌面概览，显示近期任务、截止分布和课程进度](docs/screenshots/overview.png)
+
+<details>
+<summary>查看考试列表、手机深色模式和刷新详情</summary>
+
+**考试列表**
+
+![考试列表，显示待考与未开始状态及筛选条件](docs/screenshots/exams.png)
+
+**手机深色模式**
+
+<img src="docs/screenshots/mobile.png" alt="手机深色模式下的任务概览" width="390">
+
+**刷新详情**
+
+![刷新详情，显示请求次数、耗时和每门课程的更新结果](docs/screenshots/refresh.png)
+
+</details>
+
 ## 快速开始
 
 需要 Python 3.10 或更高版本。个人使用无需安装 Nginx、配置域名或注册 GitHub 账号。
