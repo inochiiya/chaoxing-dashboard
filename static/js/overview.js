@@ -89,7 +89,6 @@ function taskRow({ item, end, status, upcoming }, now) {
   const remaining = formatRemaining(item, now);
   const estimate = item.type === "homework" || item.endTimeEstimated;
   const start = item.type === "exam" ? parseTime(item.startTime) : null;
-  const hint = item.type === "exam" ? examCondition(item, status) : "";
   const course = courseUrl(item);
   const name = escapeHtml(item.courseName || "未命名课程");
   return `<div class="task-row">
@@ -97,7 +96,7 @@ function taskRow({ item, end, status, upcoming }, now) {
     <div class="agenda-title">
       <a href="${escapeHtml(safeTaskUrl(item.url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title)}</a>
       <div class="agenda-course">${course ? `<a href="${escapeHtml(course)}" target="_blank" rel="noopener noreferrer">${name}</a>` : name}</div>
-      ${hint ? `<small>${escapeHtml(hint)}</small>` : ""}${staleNote(item)}
+      ${examCondition(item, status)}${staleNote(item)}
     </div>
     <div class="agenda-time">
       <span class="remaining ${remaining.cls}">${escapeHtml(remaining.text)}</span>

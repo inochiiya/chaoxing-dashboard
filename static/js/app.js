@@ -61,22 +61,34 @@ function effectiveStatus(item, now = Date.now()) {
 }
 
 function examCondition(item, status) {
-  if (!["未开始", "待考"].includes(status)) return "";
+  if (item.type !== "exam" || !["未开始", "待考"].includes(status)) return "";
   const required = item.taskRequirement;
-  if (!Number.isFinite(required)) return item.examHint || "";
-  const progress = item.taskProgress;
-  const condition = "考试要求：完成 " + required + "% 任务点";
-  if (!Number.isFinite(progress?.percent)) return condition + " · 当前进度暂不可用";
-  const stamp = String(progress.updatedAt || "").replace("T", " ").slice(0, 16);
-  const stale = progress.stale ? "（上次记录" + (stamp ? " " + stamp : "") + "）" : "";
-  return condition + " · 章节任务点 " + progress.percent + "%" + stale;
-}
+  if (!Number.isFinite(required)) {
+    return item.examHint ? `<small class="exam-condition">${escapeHtml(item.examHint)}</small>` : "";
+  }
 
-function examOpening(item, status) {
-  if (item.type !== "exam") return "";
-  const start = item.startTime ? "开考 " + item.startTime : "";
-  const hint = examCondition(item, status);
-  return [start, hint].filter(Boolean).join(" · ");
+  const progress = item.taskProgress;
+  const requirement = "要求 " + required + "%";
+  if (!Number.isFinite(progress?.percent)) {
+    return `<small class="exam-condition">${requirement} · 当前进度暂不可用</small>`;
+  }
+
+  const row = state.meta?.sync?.find(entry =>
+    String(entry.courseId) === String(item.courseId) && String(entry.classId) === String(item.classId));
+  const attempt = state.meta?.guard;
+  const checkedAt = Date.parse(progress.updatedAt);
+  const startedAt = Date.parse(attempt?.startedAt);
+  const failedAttempt = attempt?.finishedAt && !["OK", "PARTIAL"].includes(attempt.code);
+  const current = !progress.stale && row?.exam?.ok !== false && !failedAttempt
+    && Number.isFinite(checkedAt) && (!Number.isFinite(startedAt) || checkedAt >= startedAt);
+  if (!current) {
+    const stamp = Number.isFinite(checkedAt) ? "（" + progress.updatedAt.replace("T", " ").slice(0, 16) + "）" : "";
+    return `<small class="exam-condition">上次记录 ${progress.percent}%${escapeHtml(stamp)} · ${requirement}</small>`;
+  }
+
+  const warning = progress.percent < required
+    ? '<strong class="exam-prerequisite-warning">任务点未达门槛</strong> ' : "";
+  return `<small class="exam-condition">${warning}章节任务点 ${progress.percent}% · ${requirement}</small>`;
 }
 
 function formatRemaining(item, now) {
@@ -391,7 +403,7 @@ function render() {
     .map((it) => {
       const rem = formatRemaining(it, now);
       const status = effectiveStatus(it, now);
-      const opening = examOpening(it, status);
+      const opening = it.type === "exam" && it.startTime ? "开考 " + it.startTime : "";
       const deadlineLabel = it.endTimeEstimated || (state.tab === "homework" && it.endTime)
         ? "预计截止"
         : "截止";
@@ -411,6 +423,7 @@ function render() {
               ${opening ? `<span class="deadline">${escapeHtml(opening)}</span>` : ""}
               <span class="deadline">${deadlineLabel}：${status === "已过期" && !it.endTime ? "时间未提供" : formatDeadline(it.endTime ? escapeHtml(it.endTime) : "")}</span>
             </div>
+            ${examCondition(it, status)}
           </div>
           ${statusTextToBadge(status)}
         </div>

@@ -302,6 +302,15 @@ body {
 
 .remaining { font-weight: 600; }
 .remaining.soon { color: var(--amber); }
+.exam-condition { display: block; margin-top: 5px; color: var(--text-muted); font-size: 13px; }
+.exam-prerequisite-warning {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 6px;
+  color: var(--amber);
+  background: var(--amber-bg);
+  font-weight: 600;
+}
 .remaining.late { color: var(--red); }
 
 /* 空状态 */

@@ -171,6 +171,10 @@ async function doRefresh(retry = false, activeJob = null, recheck = false) {
     }
     applyRefreshGuard(res.guard);
     if (!res.ok) {
+      if (state.meta && res.guard?.finishedAt) {
+        state.meta.guard = res.guard;
+        render();
+      }
       if (res.guard?.manual) {
         if (!activeJob) showGuardDialog();
         return;
