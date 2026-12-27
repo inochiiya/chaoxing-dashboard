@@ -28,6 +28,7 @@ from .changes import LABELS, compare_tasks, course_key as _course_key
 from .crawler.courses import fetch_courses
 from .crawler.exam import fetch_exam
 from .crawler.homework import fetch_homework
+from .crawler.task_progress import fetch_task_progress, requirement
 
 BASE_DIR = ROOT
 STATIC_DIR = BASE_DIR / "static"
@@ -389,6 +390,25 @@ def refresh_status():
         return jsonify(dict(_progress, guard=_guard_state()))
 
 
+def _add_task_progress(session, course, tokens, items, previous):
+    eligible = [(item, required) for item in items if (required := requirement(item)) is not None]
+    if not eligible:
+        return
+    _publish(stage="读取章节任务点进度")
+    percent = fetch_task_progress(session, course, tokens)
+    progress = None
+    if percent is not None:
+        progress = dict(percent=percent, updatedAt=datetime.now().isoformat(timespec="seconds"))
+    else:
+        progress = next((exam["taskProgress"] for exam in previous if exam.get("taskProgress")), None)
+        if progress:
+            progress = dict(progress, stale=True)
+    for item, required in eligible:
+        item["taskRequirement"] = required
+        if progress is not None:
+            item["taskProgress"] = progress
+
+
 def _sync_course(session, course, kinds, caches, row, changes, baseline):
     name = course.get("name", "")
     _publish(course=name, stage="读取课程")
@@ -422,6 +442,7 @@ def _sync_course(session, course, kinds, caches, row, changes, baseline):
                     items = fetch_homework(course, session=session, work_enc=token)
                 else:
                     items = fetch_exam(course, session=session, exam_enc=token)
+                    _add_task_progress(session, course, encs, items, previous)
             except HTTPError:
                 error_code = "HTTP_ERROR"
                 reason = "学习通列表暂时不可用，请稍后重试"

@@ -70,7 +70,13 @@ def fetch_course_encs(session, course: dict) -> dict[str, str]:
         value = str(element.get("value", "")).strip() if element else ""
         return value if ENC_PATTERN.fullmatch(value) else ""
 
-    return {"work": read_value("workEnc"), "exam": read_value("examEnc")}
+    tokens = {"work": read_value("workEnc"), "exam": read_value("examEnc")}
+    user = soup.find("input", id="userId")
+    user_id = str(user.get("value", "")).strip() if user else ""
+    enc2, stuenc = read_value("enc2"), read_value("enc")
+    if user_id.isascii() and user_id.isdecimal() and enc2 and stuenc:
+        tokens.update(userId=user_id, enc2=enc2, stuenc=stuenc)
+    return tokens
 
 
 def absolute_url(url: str, base: str) -> str:

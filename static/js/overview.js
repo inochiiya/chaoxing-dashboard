@@ -89,7 +89,7 @@ function taskRow({ item, end, status, upcoming }, now) {
   const remaining = formatRemaining(item, now);
   const estimate = item.type === "homework" || item.endTimeEstimated;
   const start = item.type === "exam" ? parseTime(item.startTime) : null;
-  const hint = upcoming || status === "待考" ? item.examHint : "";
+  const hint = item.type === "exam" ? examCondition(item, status) : "";
   const course = courseUrl(item);
   const name = escapeHtml(item.courseName || "未命名课程");
   return `<div class="task-row">

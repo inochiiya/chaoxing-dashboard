@@ -60,10 +60,22 @@ function effectiveStatus(item, now = Date.now()) {
   return item.status;
 }
 
+function examCondition(item, status) {
+  if (!["未开始", "待考"].includes(status)) return "";
+  const required = item.taskRequirement;
+  if (!Number.isFinite(required)) return item.examHint || "";
+  const progress = item.taskProgress;
+  const condition = "考试要求：完成 " + required + "% 任务点";
+  if (!Number.isFinite(progress?.percent)) return condition + " · 当前进度暂不可用";
+  const stamp = String(progress.updatedAt || "").replace("T", " ").slice(0, 16);
+  const stale = progress.stale ? "（上次记录" + (stamp ? " " + stamp : "") + "）" : "";
+  return condition + " · 章节任务点 " + progress.percent + "%" + stale;
+}
+
 function examOpening(item, status) {
   if (item.type !== "exam") return "";
   const start = item.startTime ? "开考 " + item.startTime : "";
-  const hint = ["未开始", "待考"].includes(status) ? item.examHint : "";
+  const hint = examCondition(item, status);
   return [start, hint].filter(Boolean).join(" · ");
 }
 
